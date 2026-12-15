@@ -2857,10 +2857,13 @@ class FluiStreamApp {
     }
 
     this.dom.playerSection?.classList.toggle('hidden', !playing);
-    this.dom.playerSection?.parentElement?.classList.toggle(
-      'has-live-epg',
-      Boolean(playing && this.currentPlayingItem?.type === ItemType.LIVE)
-    );
+    const mainPane = this.dom.playerSection?.parentElement;
+    const nextLiveEpg = Boolean(playing && this.currentPlayingItem?.type === ItemType.LIVE);
+    const hadLiveEpg = Boolean(mainPane?.classList?.contains('has-live-epg'));
+    mainPane?.classList.toggle('has-live-epg', nextLiveEpg);
+    if (nextLiveEpg !== hadLiveEpg && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this.player?.reportLayout());
+    }
     this.dom.playerIdleOverlay?.classList.toggle('hidden', playing);
     if (!playing) {
       this.closePlayerToolsMenu(false);
@@ -6774,7 +6777,12 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     if (!shouldShowEpg) {
       // Filmes e Séries: não exibir nada de EPG abaixo do player
       this._lastExtendedEpgSig = '';
-      this.dom.playerSection?.parentElement?.classList.remove('has-live-epg');
+      const mainPane = this.dom.playerSection?.parentElement;
+      const hadLiveEpg = Boolean(mainPane?.classList?.contains('has-live-epg'));
+      mainPane?.classList.remove('has-live-epg');
+      if (hadLiveEpg && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.player?.reportLayout());
+      }
       if (!this.currentPlayingItem) this.dom.playerTimelineRow?.classList.add('hidden');
       this.dom.playerEpgCard?.classList.add('hidden');
       this.dom.browseEpgLoadMoreWrap?.classList.add('hidden');
@@ -6785,7 +6793,12 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     }
 
     this.dom.playerEpgCard?.classList.remove('hidden');
-    this.dom.playerSection?.parentElement?.classList.add('has-live-epg');
+    const mainPane = this.dom.playerSection?.parentElement;
+    const hadLiveEpg = Boolean(mainPane?.classList?.contains('has-live-epg'));
+    mainPane?.classList.add('has-live-epg');
+    if (!hadLiveEpg && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this.player?.reportLayout());
+    }
 
     const mode = (hasPlayingLive && this.browseEpgMode === 'channel') ? 'channel' : 'all';
     this.dom.btnEpgModeChannel?.classList.toggle('hidden', !hasPlayingLive);

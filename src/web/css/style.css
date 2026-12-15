@@ -5092,24 +5092,42 @@ body[data-device-mode="tv"] .profile-loading-status {
 @media (min-width: 1200px) {
   .split-main-pane.has-live-epg {
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(310px, 0.85fr);
-    align-items: stretch;
-    gap: 0.95rem;
+    grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.85fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.85rem;
+  }
+  .split-main-pane.has-live-epg .category-nav-bar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-self: start;
   }
   .split-main-pane.has-live-epg .player-section {
+    grid-column: 1;
+    grid-row: 2;
     min-width: 0;
+    width: 100%;
   }
   .split-main-pane.has-live-epg .player-wrapper {
     max-height: clamp(300px, 60vh, 560px);
     max-height: clamp(300px, 60dvh, 560px);
   }
+  .split-main-pane.has-live-epg .player-meta-actions {
+    flex-wrap: wrap;
+  }
   .split-main-pane.has-live-epg .player-epg-card.player-epg-maximized {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: stretch;
     min-height: 0;
-    height: 100%;
-    max-height: calc(var(--app-vh, 100vh) - 105px + var(--hidden-header-h, 0px));
+    height: auto;
+    max-height: calc(var(--app-vh, 100vh) - 165px + var(--hidden-header-h, 0px));
+    overflow: hidden;
   }
   .split-main-pane.has-live-epg .player-epg-extended-list {
+    min-height: 0;
     max-height: none;
+    overflow-y: auto;
   }
   .split-main-pane:not(.has-live-epg) .player-wrapper {
     max-height: clamp(280px, 64vh, 640px);
