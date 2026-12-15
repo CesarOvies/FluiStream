@@ -27,7 +27,7 @@
 
   --text-primary: #F0F6FC;
   --text-secondary: #94A3B8;
-  --text-muted: #64748B;
+  --text-muted: #94A3B8;
 
   --accent-amber: #F59E0B;
   --accent-amber-bright: #FBBF24;
@@ -37,9 +37,9 @@
   --accent-blue: #38BDF8;
   --error-red: #F43F5E;
 
-  --badge-live: #F43F5E;
-  --badge-vod: #A855F7;
-  --badge-series: #38BDF8;
+  --badge-live: #FDA4AF;
+  --badge-vod: #D8B4FE;
+  --badge-series: #7DD3FC;
 
   --grad-epg: linear-gradient(135deg, #9333EA 0%, #C026D3 100%);
   --grad-fav: linear-gradient(135deg, #06B6D4 0%, #2563EB 100%);
@@ -78,6 +78,23 @@
   padding: 0;
 }
 
+html {
+  font-size: 16px;
+  scroll-padding-top: 76px;
+}
+
+html[data-effective-device-mode="desktop"] {
+  font-size: clamp(14.5px, 0.35vw + 10.5px, 17px);
+}
+
+html[data-effective-device-mode="mobile"] {
+  font-size: clamp(14px, 0.55vw + 11px, 16px);
+}
+
+html[data-effective-device-mode="tv"] {
+  font-size: clamp(16.5px, 0.75vw + 9px, 21px);
+}
+
 html,
 body {
   background-color: var(--bg-canvas);
@@ -89,7 +106,7 @@ body {
   width: 100%;
 }
 
-/* Midnight Amber & Steel lightweight geometric backdrop (TV Box friendly) */
+/* Midnight Amber & Steel lightweight backdrop (TV Box friendly) */
 body {
   display: flex;
   flex-direction: column;
@@ -98,22 +115,39 @@ body {
   background-image:
     radial-gradient(ellipse 70% 50% at 15% 10%, rgba(245, 158, 11, 0.08) 0%, transparent 60%),
     radial-gradient(ellipse 60% 50% at 85% 15%, rgba(56, 189, 248, 0.08) 0%, transparent 60%),
-    linear-gradient(135deg, #06101E 0%, #0D1F38 52%, #050B14 100%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M0 160L160 0M-40 40L40 -40M120 200L200 120' stroke='%23F59E0B' stroke-opacity='0.04' stroke-width='1'/%3E%3Cpath d='M0 80L80 0M80 160L160 80' stroke='%2338BDF8' stroke-opacity='0.035' stroke-width='1'/%3E%3C/svg%3E");
+    linear-gradient(135deg, #06101E 0%, #0D1F38 52%, #050B14 100%);
   background-attachment: scroll;
+}
+
+button,
+a,
+[role="button"],
+select,
+input {
+  touch-action: manipulation;
+}
+
+.bento-card,
+.sidebar-cat-btn,
+.sidebar-item-row,
+.settings-tile,
+.profile-card,
+.epg-timeline-ch-info {
+  scroll-margin-top: 76px;
 }
 
 /* Device Mode Ergonomics & Interaction Modifiers */
 body[data-effective-device-mode="tv"],
 body[data-device-mode="tv"] {
-  font-size: 17.5px;
+  font-size: 1rem;
 }
 
 body[data-effective-device-mode="tv"] .header-inner,
 body[data-device-mode="tv"] .header-inner,
-body[data-effective-device-mode="tv"] .main-container,
-body[data-device-mode="tv"] .main-container {
-  padding-inline: 1.5rem;
+body[data-effective-device-mode="tv"] .main-layout,
+body[data-device-mode="tv"] .main-layout {
+  padding-left: max(2.2vw, env(safe-area-inset-left));
+  padding-right: max(2.2vw, env(safe-area-inset-right));
 }
 
 body[data-effective-device-mode="tv"] .sidebar-cat-btn,
@@ -160,12 +194,18 @@ body[data-device-mode="tv"] #btn-open-profiles {
   min-width: 44px;
 }
 
+body[data-effective-device-mode="tv"] :focus,
+body[data-device-mode="tv"] :focus {
+  outline: 3px solid #FBBF24;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.24);
+}
+
 body[data-effective-device-mode="tv"] :focus-visible,
 body[data-device-mode="tv"] :focus-visible {
   outline: 3px solid #FBBF24;
   outline-offset: 2px;
-  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.34);
-  transform: scale(1.012);
+  box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.28);
 }
 
 body[data-effective-device-mode="tv"] .channel-grid,
@@ -240,10 +280,15 @@ body[data-device-mode="desktop"] .sidebar-item-row {
 }
 
 /* Focus & Accessibility (D-Pad / Keyboard / Forced Colors) */
+.bento-card:focus {
+  outline: 2px solid var(--focus-amber);
+  outline-offset: 2px;
+  border-color: var(--focus-amber);
+}
+
 :focus-visible {
   outline: 2px solid var(--focus-amber);
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.25);
 }
 
 button:focus-visible,
@@ -252,7 +297,6 @@ input:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible,
-.bento-card:focus,
 .bento-card:focus-visible,
 .settings-tile:focus-visible,
 .sidebar-cat-btn:focus-visible,
@@ -267,7 +311,6 @@ summary:focus-visible,
   outline: 2px solid var(--focus-amber);
   outline-offset: 2px;
   border-color: var(--focus-amber);
-  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.28);
 }
 
 @media (forced-colors: active) {
@@ -354,9 +397,7 @@ body.app-header-hidden .split-sidebar {
   font-size: 1.2rem;
   font-weight: 800;
   letter-spacing: -0.02em;
-  background: linear-gradient(135deg, #F0F6FC 0%, #FBBF24 65%, #F97316 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #F8FAFC;
 }
 
 .header-clock-wrap {
@@ -436,9 +477,9 @@ body.app-header-hidden .split-sidebar {
 
 /* Shared Buttons */
 .btn-primary {
-  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(135deg, #047857 0%, #065F46 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(52, 211, 153, 0.35);
   padding: 0.48rem 0.95rem;
   border-radius: 8px;
   font-size: 0.85rem;
@@ -578,13 +619,13 @@ body.app-header-hidden .split-sidebar {
   position: absolute;
   top: -4px;
   right: -4px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 9999px;
-  background: var(--error-red);
-  color: #fff;
-  font-size: 0.65rem;
+  background: #BE123C;
+  color: #FFFFFF;
+  font-size: 0.75rem;
   font-weight: 800;
   display: flex;
   align-items: center;
@@ -1390,6 +1431,20 @@ body.desktop-fullscreen .player-wrapper .video-upscale-canvas,
   object-fit: contain;
 }
 
+.player-wrapper:fullscreen video.aspect-16-9,
+.player-wrapper:-webkit-full-screen video.aspect-16-9,
+body.desktop-fullscreen .player-wrapper video.aspect-16-9,
+.player-wrapper.is-fullscreen video.aspect-16-9,
+.player-wrapper:fullscreen video.aspect-4-3,
+.player-wrapper:-webkit-full-screen video.aspect-4-3,
+body.desktop-fullscreen .player-wrapper video.aspect-4-3,
+.player-wrapper.is-fullscreen video.aspect-4-3 {
+  width: auto !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  object-fit: fill !important;
+}
+
 .player-wrapper:fullscreen .btn-player-tools,
 .player-wrapper:-webkit-full-screen .btn-player-tools,
 body.desktop-fullscreen .player-wrapper .btn-player-tools,
@@ -1914,7 +1969,7 @@ body.desktop-mini-pip .player-wrapper {
 
 .player-epg-extended-item {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr);
+  grid-template-columns: minmax(132px, max-content) minmax(0, 1fr);
   gap: 0.75rem;
   align-items: start;
   padding: 0.55rem 0.75rem;
@@ -1975,13 +2030,13 @@ body.desktop-mini-pip .player-wrapper {
 }
 
 .epg-badge-live {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  color: #fff;
-  background: var(--error-red);
-  padding: 0.15rem 0.48rem;
+  color: #FFFFFF;
+  background: #BE123C;
+  padding: 0.15rem 0.5rem;
   border-radius: 4px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   flex-shrink: 0;
 }
 
@@ -2029,7 +2084,17 @@ body.desktop-mini-pip .player-wrapper {
   transition: height 0.15s ease;
 }
 
+.player-progress-bar-wrap::before {
+  content: "";
+  position: absolute;
+  top: -19px;
+  bottom: -19px;
+  left: 0;
+  right: 0;
+}
+
 .player-progress-bar-wrap:hover,
+.player-progress-bar-wrap:focus,
 .player-progress-bar-wrap.dragging {
   height: 10px;
 }
@@ -2273,17 +2338,17 @@ body.desktop-mini-pip .player-wrapper {
 }
 
 .channel-badge {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
   display: inline-block;
   width: fit-content;
 }
 
-.channel-badge.live { background: rgba(244, 63, 94, 0.2); color: var(--badge-live); }
-.channel-badge.movie { background: rgba(168, 85, 247, 0.2); color: var(--badge-vod); }
-.channel-badge.series { background: rgba(56, 189, 248, 0.2); color: var(--badge-series); }
+.channel-badge.live { background: rgba(244, 63, 94, 0.22); color: #FDA4AF; }
+.channel-badge.movie { background: rgba(168, 85, 247, 0.22); color: #E9D5FF; }
+.channel-badge.series { background: rgba(56, 189, 248, 0.22); color: #BAE6FD; }
 
 .channel-title {
   font-size: 0.88rem;
@@ -2410,6 +2475,7 @@ body.desktop-mini-pip .player-wrapper {
   flex-shrink: 0;
 }
 
+.settings-tile-info h3,
 .settings-tile-info h4 {
   font-size: 1rem;
   font-weight: 700;
@@ -2642,8 +2708,9 @@ body.desktop-mini-pip .player-wrapper {
 .multiscreen-grid {
   display: grid;
   gap: 0.75rem;
-  min-height: 520px;
+  min-height: 280px;
   height: calc(100vh - 210px);
+  height: calc(var(--app-vh, 100vh) - 180px);
 }
 
 .multiscreen-grid.layout-2x2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
@@ -3872,7 +3939,7 @@ body.is-android-app .player-wrapper {
   .settings-tile-grid,
   .layout-picker-grid,
   .onboarding-device-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .home-gradient-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4085,13 +4152,20 @@ body.is-android-app .player-wrapper {
     padding: 0.32rem 0.55rem;
   }
   .player-wrapper {
-    min-height: 110px;
-    max-height: min(44vh, 195px);
-    max-height: min(44dvh, 195px);
+    min-height: 120px;
+    max-height: clamp(150px, 44vh, 230px);
+    max-height: clamp(150px, 44dvh, 230px);
   }
   body.is-android-app .player-wrapper {
-    min-height: 86px;
-    max-height: 130px;
+    min-height: 118px;
+    max-height: clamp(150px, 44vh, 220px);
+    max-height: clamp(150px, 44dvh, 220px);
+  }
+  body[data-effective-device-mode="tv"].is-android-app .player-wrapper,
+  body[data-device-mode="tv"].is-android-app .player-wrapper {
+    min-height: 190px;
+    max-height: clamp(210px, 48vh, 420px);
+    max-height: clamp(210px, 48dvh, 420px);
   }
   .player-volume-wrap .volume-slider {
     display: none;
@@ -4112,37 +4186,43 @@ body.is-android-app .player-wrapper {
   }
 }
 
-/* Android TV / D-Pad High-Visibility Focus & Ergonomic Form Controls */
+/* Android TV / D-Pad High-Visibility Focus & Ergonomic Form Controls (split for Chromium 83) */
 body[data-effective-device-mode="tv"] button:focus,
-body[data-effective-device-mode="tv"] button:focus-visible,
 body[data-device-mode="tv"] button:focus,
-body[data-device-mode="tv"] button:focus-visible,
 body[data-effective-device-mode="tv"] input:focus,
-body[data-effective-device-mode="tv"] input:focus-visible,
 body[data-device-mode="tv"] input:focus,
-body[data-device-mode="tv"] input:focus-visible,
 body[data-effective-device-mode="tv"] select:focus,
-body[data-effective-device-mode="tv"] select:focus-visible,
 body[data-device-mode="tv"] select:focus,
-body[data-device-mode="tv"] select:focus-visible,
 body[data-effective-device-mode="tv"] textarea:focus,
-body[data-effective-device-mode="tv"] textarea:focus-visible,
 body[data-device-mode="tv"] textarea:focus,
-body[data-device-mode="tv"] textarea:focus-visible,
 body[data-effective-device-mode="tv"] [tabindex]:focus,
-body[data-effective-device-mode="tv"] [tabindex]:focus-visible,
 body[data-device-mode="tv"] [tabindex]:focus,
-body[data-device-mode="tv"] [tabindex]:focus-visible,
 body.is-android-app button:focus,
-body.is-android-app button:focus-visible,
 body.is-android-app input:focus,
 body.is-android-app select:focus,
 body.is-android-app textarea:focus,
-body.is-android-app [tabindex]:focus,
+body.is-android-app [tabindex]:focus {
+  outline: 3px solid #FBBF24;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.24);
+  border-color: var(--accent-amber);
+}
+
+body[data-effective-device-mode="tv"] button:focus-visible,
+body[data-device-mode="tv"] button:focus-visible,
+body[data-effective-device-mode="tv"] input:focus-visible,
+body[data-device-mode="tv"] input:focus-visible,
+body[data-effective-device-mode="tv"] select:focus-visible,
+body[data-device-mode="tv"] select:focus-visible,
+body[data-effective-device-mode="tv"] textarea:focus-visible,
+body[data-device-mode="tv"] textarea:focus-visible,
+body[data-effective-device-mode="tv"] [tabindex]:focus-visible,
+body[data-device-mode="tv"] [tabindex]:focus-visible,
+body.is-android-app button:focus-visible,
 body.is-android-app [tabindex]:focus-visible {
   outline: 3px solid #FBBF24;
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.34);
+  box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.28);
   border-color: var(--accent-amber);
 }
 
@@ -4812,11 +4892,11 @@ body[data-device-mode="tv"] .gradient-tile-label {
 .profile-loading-card {
   width: 100%;
   max-width: 440px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: #0F172A;
+  border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 20px;
   padding: 2.25rem 2rem;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), 0 0 40px rgba(245, 158, 11, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4826,15 +4906,7 @@ body[data-device-mode="tv"] .gradient-tile-label {
 }
 
 .profile-loading-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #F59E0B, #FBBF24, #10B981, #38BDF8);
-  background-size: 200% 100%;
-  animation: loadingGradShift 3s ease infinite;
+  display: none;
 }
 
 @keyframes loadingGradShift {
@@ -5001,5 +5073,109 @@ body[data-device-mode="tv"] .profile-loading-name {
 body[data-effective-device-mode="tv"] .profile-loading-status,
 body[data-device-mode="tv"] .profile-loading-status {
   font-size: 1rem;
+}
+
+/* =====================================================
+   ALT 2: ADAPTIVE CINEMA SPLIT & 2-COL HOME HUB
+   ===================================================== */
+@media (min-width: 1120px) {
+  .home-bento-layout {
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.92fr);
+    align-items: start;
+  }
+  .home-featured-panel {
+    max-height: clamp(360px, 58vh, 620px);
+    max-height: clamp(360px, 58dvh, 620px);
+  }
+}
+
+@media (min-width: 1200px) {
+  .split-main-pane.has-live-epg {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(310px, 0.85fr);
+    align-items: stretch;
+    gap: 0.95rem;
+  }
+  .split-main-pane.has-live-epg .player-section {
+    min-width: 0;
+  }
+  .split-main-pane.has-live-epg .player-wrapper {
+    max-height: clamp(300px, 60vh, 560px);
+    max-height: clamp(300px, 60dvh, 560px);
+  }
+  .split-main-pane.has-live-epg .player-epg-card.player-epg-maximized {
+    min-height: 0;
+    height: 100%;
+    max-height: calc(var(--app-vh, 100vh) - 105px + var(--hidden-header-h, 0px));
+  }
+  .split-main-pane.has-live-epg .player-epg-extended-list {
+    max-height: none;
+  }
+  .split-main-pane:not(.has-live-epg) .player-wrapper {
+    max-height: clamp(280px, 64vh, 640px);
+    max-height: clamp(280px, 64dvh, 640px);
+  }
+}
+
+@media (max-width: 680px) {
+  .series-poster-box {
+    width: 112px;
+  }
+  #modal-edit-profile .xtream-credentials-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+body[data-effective-device-mode="tv"] .split-pane-shell.catalog-maximized.mode-items #sidebar-category-list,
+body[data-device-mode="tv"] .split-pane-shell.catalog-maximized.mode-items #sidebar-category-list {
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 1.05rem;
+  padding: 1rem;
+}
+
+.player-wrapper:fullscreen .btn-player-tools,
+.player-wrapper:-webkit-full-screen .btn-player-tools,
+body.desktop-fullscreen .player-wrapper .btn-player-tools,
+.player-wrapper.is-fullscreen .btn-player-tools {
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+}
+
+@media (pointer: coarse) {
+  .btn-bento-refresh,
+  .btn-fav,
+  .player-tools-actions .btn-icon,
+  .multiscreen-slot-actions .btn-icon,
+  .split-pane-shell.catalog-maximized.mode-items .sidebar-item-row .sidebar-item-fav,
+  #modal-import .import-tab-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+body[data-perf-tier="low"] .app-header,
+body[data-perf-tier="low"] .glass-panel,
+body[data-perf-tier="low"] .player-epg-card,
+body[data-perf-tier="low"] .btn-player-tools,
+body[data-perf-tier="low"] .player-tools-menu,
+body[data-perf-tier="low"] .profile-loading-screen,
+body[data-perf-tier="low"] .modal-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body[data-perf-tier="low"] .profile-loading-glow {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
