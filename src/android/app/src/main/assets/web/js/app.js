@@ -529,18 +529,32 @@ class FluiStreamApp {
         if (!this.isScrubbing) return;
         this.isScrubbing = false;
         wrap.classList.remove('dragging');
+        try {
+          if (typeof wrap.releasePointerCapture === 'function' && e.pointerId != null) {
+            wrap.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
         const pct = calcPct(e.clientX);
+        wrap.setAttribute('aria-valuenow', String(Math.round(pct * 100)));
         const targetSec = this.currentDuration > 0 ? pct * this.currentDuration : null;
         this.player.seek(pct, targetSec);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
       };
       wrap.addEventListener('pointerdown', (e) => {
+        if (this.currentPlayingItem?.type === ItemType.LIVE) return;
         this.isScrubbing = true;
         wrap.classList.add('dragging');
+        try {
+          if (typeof wrap.setPointerCapture === 'function' && e.pointerId != null) {
+            wrap.setPointerCapture(e.pointerId);
+          }
+        } catch (_) {}
         onPointerMove(e);
         window.addEventListener('pointermove', onPointerMove);
         window.addEventListener('pointerup', onPointerUp);
+        window.addEventListener('pointercancel', onPointerUp);
       });
     }
 
@@ -875,12 +889,22 @@ class FluiStreamApp {
     const cfg = storage.getSettings();
     const mode = cfg.deviceMode || 'auto';
     const effective = this.resolveEffectiveDeviceMode(mode);
+    const rootEl = typeof document !== 'undefined' ? document.documentElement : null;
     if (mode === 'auto') {
       document.body.removeAttribute('data-device-mode');
+      rootEl?.removeAttribute('data-device-mode');
     } else {
       document.body.setAttribute('data-device-mode', mode);
+      rootEl?.setAttribute('data-device-mode', mode);
     }
     document.body.setAttribute('data-effective-device-mode', effective);
+    rootEl?.setAttribute('data-effective-device-mode', effective);
+    const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+    const chromeMatch = ua.match(/Chrome\/(\d+)/);
+    const isOldWebView = Boolean(chromeMatch && Number(chromeMatch[1]) > 0 && Number(chromeMatch[1]) < 88);
+    const perfTier = (this.isLowMemoryDevice() || isOldWebView) ? 'low' : 'standard';
+    document.body.setAttribute('data-perf-tier', perfTier);
+    rootEl?.setAttribute('data-perf-tier', perfTier);
     document.body.setAttribute('data-orientation-lock', 'landscape');
     document.body.classList.add('force-horizontal-layout');
     this.syncViewportCssVars?.();
@@ -2833,6 +2857,13 @@ class FluiStreamApp {
     }
 
     this.dom.playerSection?.classList.toggle('hidden', !playing);
+    const mainPane = this.dom.playerSection?.parentElement;
+    const nextLiveEpg = Boolean(playing && this.currentPlayingItem?.type === ItemType.LIVE);
+    const hadLiveEpg = Boolean(mainPane?.classList?.contains('has-live-epg'));
+    mainPane?.classList.toggle('has-live-epg', nextLiveEpg);
+    if (nextLiveEpg !== hadLiveEpg && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this.player?.reportLayout());
+    }
     this.dom.playerIdleOverlay?.classList.toggle('hidden', playing);
     if (!playing) {
       this.closePlayerToolsMenu(false);
@@ -3291,7 +3322,9 @@ class FluiStreamApp {
     if (el.hasAttribute?.('data-browse-epg-play-id') && this.dom.playerEpgExtendedList) {
       const cards = this.dom.playerEpgExtendedList.querySelectorAll('[data-browse-epg-play-id]');
       const idx = Array.prototype.indexOf.call(cards, el);
-      if (idx >= 0 && idx >= cards.length - 4 && this.dom.browseEpgLoadMoreWrap && !this.dom.browseEpgLoadMoreWrap.classList.contains('hidden')) {
+      const hasMore = this.dom.browseEpgLoadMoreWrap?.dataset?.hasMore === 'true'
+        || (this.dom.browseEpgLoadMoreWrap && !this.dom.browseEpgLoadMoreWrap.classList.contains('hidden'));
+      if (idx >= 0 && idx >= cards.length - 4 && hasMore) {
         this.maybeAutoLoadMoreBrowseEpg();
       }
       return;
@@ -3299,7 +3332,9 @@ class FluiStreamApp {
     if (el.hasAttribute?.('data-play-id') && this.dom.epgTimelineContainer) {
       const cards = this.dom.epgTimelineContainer.querySelectorAll('[data-play-id]');
       const idx = Array.prototype.indexOf.call(cards, el);
-      if (idx >= 0 && idx >= cards.length - 4 && this.dom.epgTimelineLoadMoreWrap && !this.dom.epgTimelineLoadMoreWrap.classList.contains('hidden')) {
+      const hasMore = this.dom.epgTimelineLoadMoreWrap?.dataset?.hasMore === 'true'
+        || (this.dom.epgTimelineLoadMoreWrap && !this.dom.epgTimelineLoadMoreWrap.classList.contains('hidden'));
+      if (idx >= 0 && idx >= cards.length - 4 && hasMore) {
         this.maybeAutoLoadMoreEpgTimeline();
       }
     }
@@ -4182,7 +4217,7 @@ class FluiStreamApp {
       const chips = [];
       if (cur) {
         chips.push(`
-          <div class="epg-prog-chip is-now">
+          <div class="epg-prog-chip is-now" tabindex="0">
             <div class="epg-prog-chip-time">${this.escapeHtml(i18n.get('epgTimelineNow'))} • ${cur.formattedStart} - ${cur.formattedStop}</div>
             <div class="epg-prog-chip-title">${this.escapeHtml(cur.title)}</div>
           </div>
@@ -4190,7 +4225,7 @@ class FluiStreamApp {
       }
       upcoming.forEach(p => {
         chips.push(`
-          <div class="epg-prog-chip">
+          <div class="epg-prog-chip" tabindex="0">
             <div class="epg-prog-chip-time">${p.formattedStart} - ${p.formattedStop}</div>
             <div class="epg-prog-chip-title">${this.escapeHtml(p.title)}</div>
           </div>
@@ -4232,10 +4267,12 @@ class FluiStreamApp {
       return;
     }
 
+    const activePlayId = document.activeElement?.getAttribute?.('data-play-id');
     this.dom.epgTimelineContainer.innerHTML = this._buildLiveEpgChannelRowsHtml(visible, 'data-play-id');
 
     if (this.dom.epgTimelineLoadMoreWrap && this.dom.btnEpgTimelineLoadMore) {
       this.dom.epgTimelineLoadMoreWrap.classList.add('hidden');
+      this.dom.epgTimelineLoadMoreWrap.dataset.hasMore = visible.length < total ? 'true' : 'false';
       if (visible.length < total) {
         this.dom.btnEpgTimelineLoadMore.textContent = i18n.get('btnLoadMore', { shown: visible.length, total });
       }
@@ -4257,6 +4294,11 @@ class FluiStreamApp {
         }
       });
     });
+    if (activePlayId) {
+      const escaped = activePlayId.replace(/["\\]/g, '\\$&');
+      const refocused = this.dom.epgTimelineContainer.querySelector(`[data-play-id="${escaped}"]`);
+      if (refocused) refocused.focus({ preventScroll: true });
+    }
   }
 
   applyEpgTimeshift(hours) {
@@ -6735,15 +6777,28 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     if (!shouldShowEpg) {
       // Filmes e Séries: não exibir nada de EPG abaixo do player
       this._lastExtendedEpgSig = '';
+      const mainPane = this.dom.playerSection?.parentElement;
+      const hadLiveEpg = Boolean(mainPane?.classList?.contains('has-live-epg'));
+      mainPane?.classList.remove('has-live-epg');
+      if (hadLiveEpg && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.player?.reportLayout());
+      }
       if (!this.currentPlayingItem) this.dom.playerTimelineRow?.classList.add('hidden');
       this.dom.playerEpgCard?.classList.add('hidden');
       this.dom.browseEpgLoadMoreWrap?.classList.add('hidden');
+      if (this.dom.browseEpgLoadMoreWrap) this.dom.browseEpgLoadMoreWrap.dataset.hasMore = 'false';
       if (this.dom.playerEpgExtendedList) this.dom.playerEpgExtendedList.innerHTML = '';
       if (this.dom.playerEpgExtendedCount) this.dom.playerEpgExtendedCount.textContent = '';
       return;
     }
 
     this.dom.playerEpgCard?.classList.remove('hidden');
+    const mainPane = this.dom.playerSection?.parentElement;
+    const hadLiveEpg = Boolean(mainPane?.classList?.contains('has-live-epg'));
+    mainPane?.classList.add('has-live-epg');
+    if (!hadLiveEpg && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this.player?.reportLayout());
+    }
 
     const mode = (hasPlayingLive && this.browseEpgMode === 'channel') ? 'channel' : 'all';
     this.dom.btnEpgModeChannel?.classList.toggle('hidden', !hasPlayingLive);
@@ -6804,7 +6859,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
           const startStr = this.epg.formatTime(p.start);
           const stopStr = this.epg.formatTime(p.stop);
           return `
-            <div class="player-epg-extended-item ${isNow ? 'is-now' : ''}">
+            <div class="player-epg-extended-item ${isNow ? 'is-now' : ''}" tabindex="0">
               <span class="epg-ext-time">${isNow ? `${this.escapeHtml(i18n.get('epgTimelineNow'))} • ` : ''}${startStr} - ${stopStr}</span>
               <div class="epg-ext-body">
                 <div class="epg-ext-title">${this.escapeHtml(p.title)}</div>
@@ -6838,14 +6893,21 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       return;
     }
 
+    const activeBrowseEpgId = document.activeElement?.getAttribute?.('data-browse-epg-play-id');
     this.dom.playerEpgExtendedList.innerHTML = this._buildLiveEpgChannelRowsHtml(
       visible,
       'data-browse-epg-play-id',
       hasPlayingLive ? this.currentPlayingItem.id : null
     );
+    if (activeBrowseEpgId) {
+      const escaped = activeBrowseEpgId.replace(/["\\]/g, '\\$&');
+      const refocused = this.dom.playerEpgExtendedList.querySelector(`[data-browse-epg-play-id="${escaped}"]`);
+      if (refocused) refocused.focus({ preventScroll: true });
+    }
 
     if (this.dom.browseEpgLoadMoreWrap && this.dom.btnBrowseEpgLoadMore) {
       this.dom.browseEpgLoadMoreWrap.classList.add('hidden');
+      this.dom.browseEpgLoadMoreWrap.dataset.hasMore = visible.length < ordered.length ? 'true' : 'false';
       if (visible.length < ordered.length) {
         this.dom.btnBrowseEpgLoadMore.textContent = i18n.get('btnLoadMore', { shown: visible.length, total: ordered.length });
       }

@@ -1624,7 +1624,7 @@ public partial class MainForm : Form
             _btnExitFullscreen = new Button
             {
                 Text = LocalizationService.Get(_isPipMode ? "ExitPipBtn" : "ExitFullscreenBtn"),
-                Size = new Size(190, 36),
+                Size = new Size(260, 38),
                 BackColor = Color.FromArgb(15, 23, 42), // #0F172A
                 ForeColor = Color.FromArgb(240, 246, 252), // #F0F6FC
                 FlatStyle = FlatStyle.Flat,
@@ -1743,7 +1743,7 @@ public partial class MainForm : Form
         _btnVlcTools = new Button
         {
             Text = LocalizationService.Get("VlcToolsBtn"),
-            Size = new Size(142, 34),
+            Size = new Size(164, 36),
             BackColor = Color.FromArgb(15, 23, 42),
             ForeColor = lightText,
             FlatStyle = FlatStyle.Flat,
@@ -1758,7 +1758,7 @@ public partial class MainForm : Form
 
         _pnlVlcToolsMenu = new Panel
         {
-            Size = new Size(316, 370),
+            Size = new Size(356, 370),
             BackColor = darkSurface,
             ForeColor = lightText,
             Visible = false
@@ -1773,7 +1773,7 @@ public partial class MainForm : Form
         {
             Text = LocalizationService.Get("VlcToolsTitle"),
             Location = new Point(12, 10),
-            Size = new Size(256, 22),
+            Size = new Size(292, 22),
             ForeColor = amberAccent,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
         };
@@ -1781,8 +1781,8 @@ public partial class MainForm : Form
         var btnCloseMenu = new Button
         {
             Text = LocalizationService.Get("VlcCloseMenu"),
-            Location = new Point(274, 8),
-            Size = new Size(30, 26),
+            Location = new Point(312, 8),
+            Size = new Size(32, 26),
             BackColor = darkInput,
             ForeColor = lightText,
             FlatStyle = FlatStyle.Flat,
@@ -1814,10 +1814,10 @@ public partial class MainForm : Form
             return btn;
         }
 
-        var btnPlayPause = MakeActionBtn(LocalizationService.Get("VlcPlayPause"), 12, 38, 94);
+        var btnPlayPause = MakeActionBtn(LocalizationService.Get("VlcPlayPause"), 12, 38, 106);
         btnPlayPause.Click += (_, _) => _vlcPlayer?.Pause();
 
-        var btnStop = MakeActionBtn(LocalizationService.Get("VlcStop"), 111, 38, 94);
+        var btnStop = MakeActionBtn(LocalizationService.Get("VlcStop"), 125, 38, 106);
         btnStop.Click += (_, _) =>
         {
             _pnlVlcToolsMenu.Visible = false;
@@ -1825,21 +1825,21 @@ public partial class MainForm : Form
             _webView.CoreWebView2?.ExecuteScriptAsync("window.fluiStreamApp?.stopPlayback();");
         };
 
-        var btnPip = MakeActionBtn(LocalizationService.Get("VlcPip"), 210, 38, 94);
+        var btnPip = MakeActionBtn(LocalizationService.Get("VlcPip"), 238, 38, 106);
         btnPip.Click += (_, _) =>
         {
             _pnlVlcToolsMenu.Visible = false;
             ToggleMiniPlayerPip();
         };
 
-        var btnFs = MakeActionBtn(LocalizationService.Get("VlcFullscreen"), 12, 72, 143);
+        var btnFs = MakeActionBtn(LocalizationService.Get("VlcFullscreen"), 12, 72, 162);
         btnFs.Click += (_, _) =>
         {
             _pnlVlcToolsMenu.Visible = false;
             ToggleVlcFullscreen();
         };
 
-        var btnClosePlayer = MakeActionBtn(LocalizationService.Get("VlcClose"), 161, 72, 143);
+        var btnClosePlayer = MakeActionBtn(LocalizationService.Get("VlcClose"), 182, 72, 162);
         btnClosePlayer.ForeColor = Color.FromArgb(248, 113, 113);
         btnClosePlayer.Click += (_, _) =>
         {

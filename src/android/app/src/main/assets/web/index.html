@@ -114,7 +114,7 @@
       <div class="header-left">
         <div class="brand-wrapper" id="btn-brand-home" role="button" tabindex="0" title="FluiStream — Início">
           <img src="assets/logo.svg" alt="FluiStream Logo" class="brand-logo" />
-          <span class="brand-title">FluiStream</span>
+          <span class="brand-title" translate="no">FluiStream</span>
         </div>
         <div class="header-clock-wrap" aria-live="off">
           <span class="header-clock-time" id="header-clock-time">--:--</span>
@@ -400,7 +400,7 @@
             <div class="player-meta-bar">
               <div class="player-meta-top">
                 <div class="player-now-playing">
-                  <img id="player-channel-logo" class="player-channel-logo-img hidden" alt="" />
+                  <img id="player-channel-logo" class="player-channel-logo-img hidden" src="assets/logo.svg" alt="" />
                   <div class="player-info-text">
                     <div class="player-channel-title-row">
                       <h3 id="player-channel-title">FluiStream</h3>
@@ -426,7 +426,7 @@
               <!-- Seek / Progresso do vídeo VOD ou programa ao vivo -->
               <div class="epg-progress-row player-timeline-row hidden" id="player-timeline-row">
                 <span id="player-time-current" class="player-time-badge hidden">00:00:00</span>
-                <div class="player-progress-bar-wrap" id="player-progress-bar-wrap" role="slider" tabindex="0" title="Arraste para avançar ou voltar no vídeo" data-i18n-title="playerSeek">
+                <div class="player-progress-bar-wrap" id="player-progress-bar-wrap" role="slider" tabindex="0" aria-label="Progresso de reprodução" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" title="Arraste para avançar ou voltar no vídeo" data-i18n-title="playerSeek">
                   <div class="player-progress-bar-fill" id="player-prog-progress-bar"></div>
                   <div class="player-progress-thumb" id="player-prog-thumb"></div>
                 </div>
@@ -479,7 +479,7 @@
         <button class="settings-tile" data-settings-tile="general">
           <div class="settings-tile-icon">⚙</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsGeneral">Configurações Gerais</h4>
+            <h3 data-i18n="settingsGeneral">Configurações Gerais</h3>
             <span data-i18n="settingsLanguage">Idioma, Updates &amp; Dados</span>
           </div>
         </button>
@@ -487,7 +487,7 @@
         <button class="settings-tile" data-settings-tile="epg">
           <div class="settings-tile-icon">📅</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsEpg">EPG (Guia de TV)</h4>
+            <h3 data-i18n="settingsEpg">EPG (Guia de TV)</h3>
             <span data-i18n="epgSourcesTab">Fontes XMLTV, Timeline &amp; Timeshift</span>
           </div>
         </button>
@@ -495,7 +495,7 @@
         <button class="settings-tile" data-settings-tile="stream">
           <div class="settings-tile-icon">📡</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsStreamFormat">Formato de Transmissão</h4>
+            <h3 data-i18n="settingsStreamFormat">Formato de Transmissão</h3>
             <span id="tile-stream-format-sub">Auto (HLS Adaptativo)</span>
           </div>
         </button>
@@ -503,7 +503,7 @@
         <button class="settings-tile" data-settings-tile="time">
           <div class="settings-tile-icon">🕒</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsTimeFormat">Formato de Hora</h4>
+            <h3 data-i18n="settingsTimeFormat">Formato de Hora</h3>
             <span id="tile-time-format-sub">24h</span>
           </div>
         </button>
@@ -511,7 +511,7 @@
         <button class="settings-tile" data-settings-tile="automation">
           <div class="settings-tile-icon">⚡</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsAutomation">Automação</h4>
+            <h3 data-i18n="settingsAutomation">Automação</h3>
             <span id="tile-automation-sub" data-i18n="autoPlayNextLabel">Auto-Refresh &amp; Auto-Play</span>
           </div>
         </button>
@@ -519,7 +519,7 @@
         <button class="settings-tile" data-settings-tile="parental">
           <div class="settings-tile-icon">🔒</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsParentalControl">Controle Parental (PIN)</h4>
+            <h3 data-i18n="settingsParentalControl">Controle Parental (PIN)</h3>
             <span id="tile-parental-sub">PIN</span>
           </div>
         </button>
@@ -527,7 +527,7 @@
         <button class="settings-tile" data-settings-tile="multiscreen">
           <div class="settings-tile-icon">⊞</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsMultiScreen">Multi-Tela</h4>
+            <h3 data-i18n="settingsMultiScreen">Multi-Tela</h3>
             <span data-i18n="multiScreenTitle">Layouts 2x2 / 1+3 / 2x1</span>
           </div>
         </button>
@@ -535,7 +535,7 @@
         <button class="settings-tile" data-settings-tile="speedtest">
           <div class="settings-tile-icon">🚀</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsSpeedTest">Teste de Velocidade</h4>
+            <h3 data-i18n="settingsSpeedTest">Teste de Velocidade</h3>
             <span id="tile-speedtest-sub" data-i18n="speedTestRun">Latência &amp; Mbps</span>
           </div>
         </button>
@@ -543,7 +543,7 @@
         <button class="settings-tile" data-settings-tile="network">
           <div class="settings-tile-icon">🌐</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsNetworkProxy">Rede / Proxy</h4>
+            <h3 data-i18n="settingsNetworkProxy">Rede / Proxy</h3>
             <span data-i18n="settingsCorsProxy">CORS Proxy &amp; Bridge Local</span>
           </div>
         </button>
@@ -551,7 +551,7 @@
         <button class="settings-tile" data-settings-tile="devicemode">
           <div class="settings-tile-icon">📺</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsSwitchDeviceMode">Modo de Dispositivo</h4>
+            <h3 data-i18n="settingsSwitchDeviceMode">Modo de Dispositivo</h3>
             <span id="tile-device-mode-sub">Auto</span>
           </div>
         </button>
@@ -559,7 +559,7 @@
         <button class="settings-tile" data-settings-tile="account">
           <div class="settings-tile-icon">👤</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="settingsAccountInfo">Informações da Conta</h4>
+            <h3 data-i18n="settingsAccountInfo">Informações da Conta</h3>
             <span data-i18n="accountInfoTitle">Xtream &amp; Assinatura</span>
           </div>
         </button>
@@ -567,7 +567,7 @@
         <button class="settings-tile" data-settings-tile="about">
           <div class="settings-tile-icon">ℹ️</div>
           <div class="settings-tile-info">
-            <h4 data-i18n="navAboutShort">Sobre</h4>
+            <h3 data-i18n="navAboutShort">Sobre</h3>
             <span data-i18n="navAbout">Sobre o Projeto</span>
           </div>
         </button>
@@ -880,7 +880,7 @@
           <div id="settings-update-status" style="font-size: 0.81rem; color: var(--accent-blue);"></div>
           <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
             <button type="button" class="btn-secondary" id="btn-clear-history" style="color: var(--accent-amber); border-color: var(--accent-amber);" data-i18n="settingsClearHistory">Limpar Histórico de Visualizações</button>
-            <button type="button" class="btn-secondary" id="btn-clear-all-data" style="color: var(--error-red); border-color: var(--error-red);" data-i18n="settingsClearData">Limpar Todos os Dados Salvos</button>
+            <button type="button" class="btn-secondary" id="btn-clear-all-data" style="color: #FDA4AF; border-color: rgba(244, 63, 94, 0.55);" data-i18n="settingsClearData">Limpar Todos os Dados Salvos</button>
           </div>
           <div id="settings-history-status" style="font-size: 0.81rem; color: var(--accent-green);"></div>
         </div>
@@ -1172,7 +1172,7 @@
       <div class="modal-body series-modal-body">
         <div class="series-hero-wrap">
           <div class="series-poster-box">
-            <img id="series-modal-poster" src="" alt="Series Poster" />
+            <img id="series-modal-poster" src="assets/logo.svg" alt="Series Poster" />
             <div class="series-rating-stars">★★★★☆</div>
           </div>
           <div class="series-hero-details">
@@ -1201,7 +1201,7 @@
         <div class="seasons-popup-backdrop hidden" id="seasons-popup">
           <div class="seasons-popup-box">
             <div class="seasons-popup-header">
-              <h4 data-i18n="selectSeason" style="margin: 0; font-size: 1rem;">Seasons</h4>
+              <h3 data-i18n="selectSeason" style="margin: 0; font-size: 1rem;">Seasons</h3>
               <button class="btn-icon" id="btn-close-seasons-popup">&times;</button>
             </div>
             <div class="seasons-popup-list" id="seasons-popup-list"></div>
@@ -1285,7 +1285,7 @@
   <!-- Tela de Carregamento de Perfil -->
   <div id="profile-loading-screen" class="profile-loading-screen hidden" aria-live="polite" role="status">
     <div class="profile-loading-card">
-      <div class="profile-loading-brand">
+      <div class="profile-loading-brand" translate="no">
         <img src="assets/logo.svg" alt="FluiStream" class="profile-loading-logo" />
         <span class="profile-loading-brand-text">FluiStream</span>
       </div>

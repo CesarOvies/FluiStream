@@ -1657,11 +1657,11 @@ export class VideoPlayerController {
       switch (ratio) {
         case '16:9':
           target.classList?.add('aspect-16-9');
-          if (target.style) target.style.objectFit = 'contain';
+          if (target.style) target.style.objectFit = 'fill';
           break;
         case '4:3':
           target.classList?.add('aspect-4-3');
-          if (target.style) target.style.objectFit = 'contain';
+          if (target.style) target.style.objectFit = 'fill';
           break;
         case 'fill':
           target.classList?.add('aspect-fill');
