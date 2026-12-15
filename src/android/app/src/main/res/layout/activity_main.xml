@@ -60,46 +60,46 @@
             <Button
                 android:id="@+id/btn_player_boost"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/tv_button_bg"
                 android:focusable="true"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:minWidth="48dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="@string/player_boost_off"
                 android:textAllCaps="false"
                 android:textColor="@color/gh_text_primary"
-                android:textSize="13sp" />
+                android:textSize="15sp" />
 
             <Button
                 android:id="@+id/btn_player_aspect"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/tv_button_bg"
                 android:focusable="true"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:minWidth="48dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="@string/player_btn_aspect"
                 android:textAllCaps="false"
                 android:textColor="@color/gh_text_primary"
-                android:textSize="13sp" />
+                android:textSize="15sp" />
 
             <Button
                 android:id="@+id/btn_player_close"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="48dp"
                 android:background="@drawable/tv_button_bg"
                 android:focusable="true"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:minWidth="48dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="@string/player_btn_close"
                 android:textAllCaps="false"
                 android:textColor="@color/gh_text_primary"
-                android:textSize="13sp" />
+                android:textSize="15sp" />
         </LinearLayout>
 
         <!-- Error Banner inside Player Overlay -->

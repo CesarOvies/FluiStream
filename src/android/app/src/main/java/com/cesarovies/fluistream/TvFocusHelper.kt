@@ -53,8 +53,8 @@ class TvFocusHelper(
 
     private fun handlePlayerKeyEvent(event: KeyEvent): KeyEventResult {
         if (videoPlayerManager.isLiveStream()) {
+            val hudVisible = videoPlayerManager.isControllerFullyVisible()
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_CHANNEL_UP,
                 KeyEvent.KEYCODE_PAGE_UP -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -62,13 +62,28 @@ class TvFocusHelper(
                     }
                     return KeyEventResult.CONSUMED
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_CHANNEL_DOWN,
                 KeyEvent.KEYCODE_PAGE_DOWN -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         dispatchLiveChannelStep(1)
                     }
                     return KeyEventResult.CONSUMED
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (!hudVisible) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            dispatchLiveChannelStep(-1)
+                        }
+                        return KeyEventResult.CONSUMED
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (!hudVisible) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            dispatchLiveChannelStep(1)
+                        }
+                        return KeyEventResult.CONSUMED
+                    }
                 }
             }
         }
