@@ -5,12 +5,14 @@ import android.graphics.Rect
 import android.net.Uri
 import android.opengl.GLES20
 import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -76,6 +78,15 @@ class VideoPlayerManager(
     private var isFullscreenMode: Boolean = false
     private val lastBounds: Rect = Rect(0, 0, 0, 0)
     private var lastLayoutVisible: Boolean = true
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var autoReconnectEnabled: Boolean = true
+    private var autoReconnectMaxRetries: Int = 0
+    private var reconnectAttempts: Int = 0
+    private var playbackGeneration: Long = 0L
+    private var pendingReconnectRunnable: Runnable? = null
+    private var allCandidateUrls: List<String> = emptyList()
+    private var lastVodResumePositionMs: Long = 0L
+    private val reconnectBackoffMs = longArrayOf(2_000L, 3_000L, 5_000L, 8_000L, 10_000L)
 
     private val aspectCycle = listOf("auto", "16:9", "4:3", "fill")
     private val boostCycle = listOf("off", "hd_plus", "ultra_2k")
@@ -134,7 +145,24 @@ class VideoPlayerManager(
         hasExplicitFallbackUrls = true
     }
 
+    fun setAutoReconnectConfig(enabled: Boolean, maxRetries: Int) {
+        autoReconnectEnabled = enabled
+        autoReconnectMaxRetries = maxRetries.coerceIn(0, 999)
+        if (!autoReconnectEnabled) {
+            cancelPendingReconnect()
+        }
+    }
+
+    private fun cancelPendingReconnect() {
+        pendingReconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingReconnectRunnable = null
+    }
+
     fun play(url: String, title: String, itemType: String, streamMode: String) {
+        cancelPendingReconnect()
+        playbackGeneration++
+        reconnectAttempts = 0
+        lastVodResumePositionMs = 0L
         ensurePlayer()
 
         val preserveFullscreen = isFullscreenMode && isPlayingStream && itemType.equals("live", ignoreCase = true)
@@ -163,6 +191,7 @@ class VideoPlayerManager(
                 .distinct()
                 .forEach { pendingFallbackUrls.addLast(it) }
         }
+        allCandidateUrls = listOf(url) + pendingFallbackUrls.toList()
 
         titleText.text = title.ifBlank { context.getString(R.string.app_name) }
         errorText.visibility = View.GONE
@@ -238,6 +267,11 @@ class VideoPlayerManager(
     fun stop() {
         val wasActive = isPlayingStream || isOverlayVisible()
         val wasFullscreen = isFullscreenMode
+        cancelPendingReconnect()
+        playbackGeneration++
+        reconnectAttempts = 0
+        allCandidateUrls = emptyList()
+        lastVodResumePositionMs = 0L
         isPlayingStream = false
         isFullscreenMode = false
         currentPlayUrl = ""
@@ -371,10 +405,17 @@ class VideoPlayerManager(
     fun isControllerFullyVisible(): Boolean = playerView.isControllerFullyVisible
 
     fun onPause() {
+        cancelPendingReconnect()
+        playbackGeneration++
         exoPlayer?.pause()
     }
 
     fun release() {
+        cancelPendingReconnect()
+        playbackGeneration++
+        reconnectAttempts = 0
+        allCandidateUrls = emptyList()
+        lastVodResumePositionMs = 0L
         playerView.player = null
         exoPlayer?.release()
         exoPlayer = null
@@ -498,25 +539,53 @@ class VideoPlayerManager(
                         return
                     }
                 }
+                if (!isLiveStream()) {
+                    val pos = (exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L)
+                    if (pos > 0L) {
+                        lastVodResumePositionMs = pos
+                    }
+                }
                 if (pendingFallbackUrls.isNotEmpty()) {
                     val nextUrl = pendingFallbackUrls.removeFirst()
                     errorText.visibility = View.GONE
                     startPlaybackUrl(nextUrl)
                     return
                 }
-                errorText.text = when (error.errorCode) {
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
-                        context.getString(R.string.player_error_network)
+                if (scheduleReconnectIfAllowed()) {
+                    return
+                }
+                errorText.setTextColor(ContextCompat.getColor(context, R.color.gh_error))
+                errorText.text = if (autoReconnectEnabled && autoReconnectMaxRetries > 0 && reconnectAttempts >= autoReconnectMaxRetries) {
+                    context.getString(R.string.player_error_retries_exhausted, reconnectAttempts)
+                } else {
+                    when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                            context.getString(R.string.player_error_network)
+                        }
+                        else -> context.getString(R.string.player_error_playback)
                     }
-                    else -> context.getString(R.string.player_error_playback)
                 }
                 errorText.visibility = View.VISIBLE
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    errorText.visibility = View.GONE
+                } else if (playbackState == Player.STATE_ENDED && isPlayingStream && isLiveStream()) {
+                    if (!scheduleReconnectIfAllowed()) {
+                        errorText.setTextColor(ContextCompat.getColor(context, R.color.gh_error))
+                        errorText.text = context.getString(R.string.player_error_network)
+                        errorText.visibility = View.VISIBLE
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    cancelPendingReconnect()
+                    reconnectAttempts = 0
                     errorText.visibility = View.GONE
                 }
             }
@@ -615,6 +684,38 @@ class VideoPlayerManager(
         }
     }
 
+    private fun scheduleReconnectIfAllowed(): Boolean {
+        if (!isPlayingStream || !autoReconnectEnabled || allCandidateUrls.isEmpty()) return false
+        if (autoReconnectMaxRetries > 0 && reconnectAttempts >= autoReconnectMaxRetries) return false
+
+        cancelPendingReconnect()
+        reconnectAttempts += 1
+        val delayMs = reconnectBackoffMs[(reconnectAttempts - 1).coerceAtMost(reconnectBackoffMs.lastIndex)]
+        val generation = playbackGeneration
+
+        errorText.setTextColor(ContextCompat.getColor(context, R.color.accent_amber))
+        errorText.text = if (autoReconnectMaxRetries > 0) {
+            context.getString(R.string.player_reconnecting, reconnectAttempts, autoReconnectMaxRetries)
+        } else {
+            context.getString(R.string.player_reconnecting_infinite, reconnectAttempts)
+        }
+        errorText.visibility = View.VISIBLE
+
+        val runnable = Runnable {
+            pendingReconnectRunnable = null
+            if (!isPlayingStream || generation != playbackGeneration || allCandidateUrls.isEmpty()) return@Runnable
+            pendingFallbackUrls.clear()
+            allCandidateUrls.drop(1).forEach { pendingFallbackUrls.addLast(it) }
+            ensurePlayer()
+            val resumePos = if (isLiveStream()) 0L else lastVodResumePositionMs
+            startPlaybackUrl(allCandidateUrls.first(), resumePositionMs = resumePos, autoPlay = true)
+            applyAspectRatio(currentAspectRatio)
+        }
+        pendingReconnectRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+        return true
+    }
+
     private fun startPlaybackUrl(
         url: String,
         resumePositionMs: Long = 0L,
@@ -625,6 +726,14 @@ class VideoPlayerManager(
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(url))
         detectMimeType(url, currentPlayItemType, currentPlayStreamMode)?.let { mime ->
             mediaItemBuilder.setMimeType(mime)
+        }
+        if (isLiveStream()) {
+            mediaItemBuilder.setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setMinPlaybackSpeed(1.0f)
+                    .setMaxPlaybackSpeed(1.0f)
+                    .build()
+            )
         }
 
         player.stop()

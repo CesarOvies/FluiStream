@@ -3130,6 +3130,20 @@ body.desktop-mini-pip .player-wrapper {
   flex-shrink: 0;
 }
 
+input[type="checkbox"][switch] {
+  accent-color: var(--accent-blue, #38BDF8);
+  cursor: pointer;
+}
+
+input[type="checkbox"][switch]:focus-visible {
+  outline: 3px solid var(--accent-blue, #38BDF8);
+  outline-offset: 3px;
+}
+
+.form-group.is-disabled {
+  opacity: 0.55;
+}
+
 .help-text {
   font-size: 0.75rem;
   color: var(--text-muted);

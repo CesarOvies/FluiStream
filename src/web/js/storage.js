@@ -614,6 +614,8 @@ export class StorageService {
       autoRefreshIntervalHours: 24,
       onboardingCompleted: false,
       autoPlayNext: true,
+      autoReconnect: true,
+      autoReconnectMaxRetries: 0,
       epgTimeshift: 0,
       historyLimit: 30,
       parentalPinHash: ''
@@ -625,6 +627,7 @@ export class StorageService {
       const parsedLimit = parseInt(globalCfg.historyLimit, 10);
       const rawInterval = activeProfile?.autoRefreshIntervalHours ?? globalCfg.autoRefreshIntervalHours;
       const parsedInterval = parseInt(rawInterval, 10);
+      const parsedMaxRetries = parseInt(globalCfg.autoReconnectMaxRetries, 10);
 
       return {
         corsProxy: activeProfile?.corsProxy ?? globalCfg.corsProxy ?? defaults.corsProxy,
@@ -640,6 +643,8 @@ export class StorageService {
         autoRefreshIntervalHours: Number.isFinite(parsedInterval) ? Math.max(1, Math.min(168, parsedInterval)) : defaults.autoRefreshIntervalHours,
         onboardingCompleted: Boolean(globalCfg.onboardingCompleted ?? defaults.onboardingCompleted),
         autoPlayNext: globalCfg.autoPlayNext ?? defaults.autoPlayNext,
+        autoReconnect: globalCfg.autoReconnect !== undefined ? Boolean(globalCfg.autoReconnect) : defaults.autoReconnect,
+        autoReconnectMaxRetries: Number.isFinite(parsedMaxRetries) ? Math.max(0, Math.min(999, parsedMaxRetries)) : defaults.autoReconnectMaxRetries,
         epgTimeshift: globalCfg.epgTimeshift ?? defaults.epgTimeshift,
         historyLimit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(500, parsedLimit)) : defaults.historyLimit,
         parentalPinHash: globalCfg.parentalPinHash ?? defaults.parentalPinHash
@@ -681,6 +686,11 @@ export class StorageService {
       if (merged.autoRefreshIntervalHours !== undefined) {
         const hrs = parseInt(merged.autoRefreshIntervalHours, 10);
         merged.autoRefreshIntervalHours = Number.isFinite(hrs) ? Math.max(1, Math.min(168, hrs)) : 24;
+      }
+      merged.autoReconnect = Boolean(merged.autoReconnect);
+      if (merged.autoReconnectMaxRetries !== undefined) {
+        const retries = parseInt(merged.autoReconnectMaxRetries, 10);
+        merged.autoReconnectMaxRetries = Number.isFinite(retries) ? Math.max(0, Math.min(999, retries)) : 0;
       }
       localStorage.setItem('fluistream_settings', JSON.stringify(merged));
       if (settings?.historyLimit !== undefined) {

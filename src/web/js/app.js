@@ -293,6 +293,9 @@ class FluiStreamApp {
       settingsPlayerEngineNotice: document.getElementById('settings-player-engine-notice'),
       settingsHistoryLimitSelect: document.getElementById('settings-history-limit-select'),
       settingsRefreshIntervalSelect: document.getElementById('settings-refresh-interval-select'),
+      settingsAutoReconnectCheck: document.getElementById('settings-auto-reconnect'),
+      settingsAutoReconnectRetriesGroup: document.getElementById('settings-auto-reconnect-retries-group'),
+      settingsAutoReconnectRetriesSelect: document.getElementById('settings-auto-reconnect-retries-select'),
       btnSaveSettings: document.getElementById('btn-save-settings'),
       btnClearHistory: document.getElementById('btn-clear-history'),
       settingsHistoryStatus: document.getElementById('settings-history-status'),
@@ -471,8 +474,16 @@ class FluiStreamApp {
     };
   }
 
+  _syncPlayerAutoReconnect(cfg = storage.getSettings()) {
+    this.player?.setAutoReconnectConfig({
+      enabled: cfg.autoReconnect !== false,
+      maxRetries: cfg.autoReconnectMaxRetries ?? 0
+    });
+  }
+
   initPlayer() {
     this.player = new VideoPlayerController(this.dom.video, this.dom.playerContainer);
+    this._syncPlayerAutoReconnect();
     this.player.onChannelChange = (delta) => this.navigateChannel(delta);
     this.player.onStateChange = (state, details) => this.handlePlayerState(state, details);
 
@@ -900,7 +911,12 @@ class FluiStreamApp {
     }
     if (this.dom.tileAutomationSub) {
       const intervalHrs = cfg.autoRefreshIntervalHours || 24;
-      this.dom.tileAutomationSub.textContent = `${intervalHrs}h • ${i18n.get('autoPlayNextLabel')}`;
+      const reconnectEnabled = cfg.autoReconnect !== false;
+      const maxRetries = Number(cfg.autoReconnectMaxRetries ?? 0);
+      const reconnectText = reconnectEnabled
+        ? (maxRetries === 0 ? '∞' : `${maxRetries}x`)
+        : 'Off';
+      this.dom.tileAutomationSub.textContent = `${intervalHrs}h • ${i18n.get('autoPlayNextLabel')} • Retry: ${reconnectText}`;
     }
     if (this.dom.tileDeviceModeSub) {
       const mode = cfg.deviceMode || 'auto';
@@ -1700,7 +1716,15 @@ class FluiStreamApp {
         if (this.dom.settingsRefreshIntervalSelect) {
           cfg.autoRefreshIntervalHours = parseInt(this.dom.settingsRefreshIntervalSelect.value, 10) || 24;
         }
+        if (this.dom.settingsAutoReconnectCheck) {
+          cfg.autoReconnect = Boolean(this.dom.settingsAutoReconnectCheck.checked);
+        }
+        if (this.dom.settingsAutoReconnectRetriesSelect) {
+          const parsedRetries = parseInt(this.dom.settingsAutoReconnectRetriesSelect.value, 10);
+          cfg.autoReconnectMaxRetries = Number.isFinite(parsedRetries) ? Math.max(0, Math.min(999, parsedRetries)) : 0;
+        }
         storage.saveSettings(cfg);
+        this._syncPlayerAutoReconnect(cfg);
         this.updateSettingsTileSubtitles();
         this.closeModal(this.dom.modalSettings);
         if (this.activeScreen === 'home') this.renderHomeHub();
@@ -3374,6 +3398,31 @@ class FluiStreamApp {
       }
       this.dom.settingsRefreshIntervalSelect.value = intervalStr;
     }
+    if (this.dom.settingsAutoReconnectCheck) {
+      const enabled = cfg.autoReconnect !== false;
+      this.dom.settingsAutoReconnectCheck.checked = enabled;
+      const syncDisabled = () => {
+        const isChecked = Boolean(this.dom.settingsAutoReconnectCheck.checked);
+        if (this.dom.settingsAutoReconnectRetriesSelect) {
+          this.dom.settingsAutoReconnectRetriesSelect.disabled = !isChecked;
+        }
+        if (this.dom.settingsAutoReconnectRetriesGroup) {
+          this.dom.settingsAutoReconnectRetriesGroup.classList.toggle('is-disabled', !isChecked);
+        }
+      };
+      this.dom.settingsAutoReconnectCheck.onchange = syncDisabled;
+      syncDisabled();
+    }
+    if (this.dom.settingsAutoReconnectRetriesSelect) {
+      const retriesStr = String(cfg.autoReconnectMaxRetries ?? 0);
+      if (![...this.dom.settingsAutoReconnectRetriesSelect.options].some(o => o.value === retriesStr)) {
+        const opt = document.createElement('option');
+        opt.value = retriesStr;
+        opt.textContent = retriesStr === '0' ? i18n.get('autoReconnectInfinite') : retriesStr;
+        this.dom.settingsAutoReconnectRetriesSelect.appendChild(opt);
+      }
+      this.dom.settingsAutoReconnectRetriesSelect.value = retriesStr;
+    }
     if (this.dom.settingsPlayerEngineSelect) {
       const effectiveEngine = this._syncPlayerEngineSelect(this.dom.settingsPlayerEngineSelect, cfg.playerEngine || 'hls');
       this.updatePlayerEngineNotice(effectiveEngine, this.dom.settingsPlayerEngineNotice);
@@ -3487,6 +3536,10 @@ class FluiStreamApp {
   openAutomationSubModal() {
     const cfg = storage.getSettings();
     const interval = Number(cfg.autoRefreshIntervalHours) || 24;
+    const autoReconnect = cfg.autoReconnect !== false;
+    const maxRetries = Number.isFinite(Number(cfg.autoReconnectMaxRetries)) ? Number(cfg.autoReconnectMaxRetries) : 0;
+    const retryPresets = [0, 3, 5, 10, 15, 30, 50];
+    if (!retryPresets.includes(maxRetries)) retryPresets.push(maxRetries);
     this.dom.modalSettingsSubTitle.textContent = i18n.get('settingsAutomation');
     this.dom.modalSettingsSubFooter.classList.remove('hidden');
     this.dom.modalSettingsSubBody.innerHTML = `
@@ -3505,14 +3558,44 @@ class FluiStreamApp {
         <input type="checkbox" id="sub-auto-play-next" ${cfg.autoPlayNext !== false ? 'checked' : ''} />
         <span>${this.escapeHtml(i18n.get('autoPlayNextLabel'))}</span>
       </label>
+      <div class="form-group">
+        <label class="checkbox-label" for="sub-auto-reconnect">
+          <input type="checkbox" switch id="sub-auto-reconnect" name="autoReconnect" aria-describedby="sub-auto-reconnect-help" ${autoReconnect ? 'checked' : ''} />
+          <span>${this.escapeHtml(i18n.get('autoReconnectLabel'))}</span>
+        </label>
+        <p class="help-text" id="sub-auto-reconnect-help">${this.escapeHtml(i18n.get('autoReconnectHelp'))}</p>
+      </div>
+      <div class="form-group ${autoReconnect ? '' : 'is-disabled'}" id="sub-auto-reconnect-retries-group">
+        <label for="sub-auto-reconnect-retries">${this.escapeHtml(i18n.get('autoReconnectMaxRetriesLabel'))}</label>
+        <select id="sub-auto-reconnect-retries" name="autoReconnectMaxRetries" class="form-control" aria-describedby="sub-auto-reconnect-retries-help" ${autoReconnect ? '' : 'disabled'}>
+          ${retryPresets.map(n => `<option value="${n}" ${maxRetries === n ? 'selected' : ''}>${n === 0 ? this.escapeHtml(i18n.get('autoReconnectInfinite')) : n}</option>`).join('')}
+        </select>
+        <p class="help-text" id="sub-auto-reconnect-retries-help">${this.escapeHtml(i18n.get('autoReconnectMaxRetriesHelp'))}</p>
+      </div>
     `;
+    const subReconnectCheck = document.getElementById('sub-auto-reconnect');
+    const subRetriesSelect = document.getElementById('sub-auto-reconnect-retries');
+    const subRetriesGroup = document.getElementById('sub-auto-reconnect-retries-group');
+    if (subReconnectCheck && subRetriesSelect) {
+      subReconnectCheck.addEventListener('change', () => {
+        const enabled = Boolean(subReconnectCheck.checked);
+        subRetriesSelect.disabled = !enabled;
+        subRetriesGroup?.classList.toggle('is-disabled', !enabled);
+      });
+    }
     this.dom.btnSaveSettingsSub.onclick = () => {
       const nextInterval = parseInt(document.getElementById('sub-auto-refresh-interval')?.value || '24', 10);
+      const nextReconnect = Boolean(document.getElementById('sub-auto-reconnect')?.checked);
+      const parsedRetries = parseInt(document.getElementById('sub-auto-reconnect-retries')?.value || '0', 10);
+      const nextMaxRetries = Number.isFinite(parsedRetries) ? Math.max(0, Math.min(999, parsedRetries)) : 0;
       storage.saveSettings({
         autoRefresh: Boolean(document.getElementById('sub-auto-refresh')?.checked),
         autoRefreshIntervalHours: Number.isFinite(nextInterval) ? nextInterval : 24,
-        autoPlayNext: Boolean(document.getElementById('sub-auto-play-next')?.checked)
+        autoPlayNext: Boolean(document.getElementById('sub-auto-play-next')?.checked),
+        autoReconnect: nextReconnect,
+        autoReconnectMaxRetries: nextMaxRetries
       });
+      this.player?.setAutoReconnectConfig({ enabled: nextReconnect, maxRetries: nextMaxRetries });
       this.updateSettingsTileSubtitles();
       this.closeModal(this.dom.modalSettingsSub);
     };
@@ -6415,6 +6498,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       this.updateCurrentEpgDisplay();
     }
 
+    this._syncPlayerAutoReconnect(cfg);
     this.player.playStream(item, cfg.corsProxy, activeStreamMode, activeEngine);
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => this.updateNativeOverlayVisibility());
@@ -6555,6 +6639,20 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
           this.dom.playerLoadingText.textContent = state === 'buffering' ? 'Buffering...' : i18n.get('playerLoading');
         }
         break;
+      case 'reconnecting':
+        this._isPlayerPlaying = false;
+        this.clearPlayerIdleTimer();
+        this.dom.playerLoadingOverlay.classList.remove('hidden');
+        this.dom.playerErrorOverlay.classList.add('hidden');
+        hideCorsErrorHint();
+        if (this.dom.playerLoadingText) {
+          const maxRetries = Number(details?.maxRetries ?? 0);
+          const attempt = Number(details?.attempt ?? 1);
+          this.dom.playerLoadingText.textContent = maxRetries > 0
+            ? i18n.get('playerReconnecting', { attempt, max: maxRetries })
+            : i18n.get('playerReconnectingInfinite', { attempt });
+        }
+        break;
       case 'playing':
         this._isPlayerPlaying = true;
         this.dom.playerLoadingOverlay.classList.add('hidden');
@@ -6584,8 +6682,11 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
         this.dom.playerErrorOverlay.classList.remove('hidden');
         this.updatePlayPauseUi(false);
         const detailStr = details?.details || details?.type || '';
-        if (this.dom.playerErrorMsg) this.dom.playerErrorMsg.textContent = `${i18n.get('playerErrorPlayback')} ${detailStr}`;
-        this.addAppNotification('error', i18n.get('playerErrorPlayback'), `${this.currentPlayingItem?.name || ''} ${detailStr}`.trim());
+        const baseErrorText = (details?.retriesExhausted && Number(details?.attempts) > 0)
+          ? i18n.get('playerErrorRetriesExhausted', { max: details.attempts })
+          : i18n.get('playerErrorPlayback');
+        if (this.dom.playerErrorMsg) this.dom.playerErrorMsg.textContent = `${baseErrorText} ${detailStr}`.trim();
+        this.addAppNotification('error', baseErrorText, `${this.currentPlayingItem?.name || ''} ${detailStr}`.trim());
         if (!this.isNativeApp() && details?.isCorsOrMixedContent) {
           if (this.dom.playerErrorHint) {
             this.dom.playerErrorHint.textContent = i18n.get('playerErrorCorsHint');

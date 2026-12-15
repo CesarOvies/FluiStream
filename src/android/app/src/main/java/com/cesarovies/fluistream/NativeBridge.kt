@@ -74,6 +74,13 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun setAutoReconnectConfig(enabled: Boolean, maxRetries: Int) {
+        activity.runOnUiThread {
+            activity.videoPlayerManager.setAutoReconnectConfig(enabled, maxRetries)
+        }
+    }
+
+    @JavascriptInterface
     fun updatePlayerLayout(x: Int, y: Int, width: Int, height: Int, visible: Boolean) {
         activity.runOnUiThread {
             activity.videoPlayerManager.updateLayout(x, y, width, height, visible)
