@@ -836,6 +836,28 @@
           <p class="help-text" id="settings-refresh-interval-help" data-i18n="autoRefreshIntervalHelp"></p>
         </div>
 
+        <div class="form-group">
+          <label class="checkbox-label" for="settings-auto-reconnect">
+            <input type="checkbox" switch id="settings-auto-reconnect" name="autoReconnect" aria-describedby="settings-auto-reconnect-help" checked />
+            <span data-i18n="autoReconnectLabel">Reconectar automaticamente em caso de falha</span>
+          </label>
+          <p class="help-text" id="settings-auto-reconnect-help" data-i18n="autoReconnectHelp"></p>
+        </div>
+
+        <div class="form-group" id="settings-auto-reconnect-retries-group">
+          <label for="settings-auto-reconnect-retries-select" data-i18n="autoReconnectMaxRetriesLabel">Máximo de tentativas de reconexão</label>
+          <select id="settings-auto-reconnect-retries-select" name="autoReconnectMaxRetries" class="form-control" aria-describedby="settings-auto-reconnect-retries-help">
+            <option value="0" data-i18n="autoReconnectInfinite" selected>Infinito (∞)</option>
+            <option value="3">3</option>
+            <option value="5">5</option>
+            <option value="10">10</option>
+            <option value="15">15</option>
+            <option value="30">30</option>
+            <option value="50">50</option>
+          </select>
+          <p class="help-text" id="settings-auto-reconnect-retries-help" data-i18n="autoReconnectMaxRetriesHelp"></p>
+        </div>
+
         <details class="advanced-debug-details" id="settings-advanced-details">
           <summary data-i18n="settingsAdvancedDebug">Avançado / Depuração (Web CORS)</summary>
           <div class="advanced-debug-body" style="display: flex; flex-direction: column; gap: 0.7rem;">

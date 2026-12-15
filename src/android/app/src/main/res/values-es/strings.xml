@@ -4,6 +4,9 @@
     <string name="player_loading">Cargando transmisión…</string>
     <string name="player_error_playback">No se pudo reproducir esta transmisión.</string>
     <string name="player_error_network">Error de red al conectar con la transmisión.</string>
+    <string name="player_reconnecting">Conexión perdida. Reconectando… (intento %1$d/%2$d)</string>
+    <string name="player_reconnecting_infinite">Conexión perdida. Reconectando… (intento %1$d • ∞)</string>
+    <string name="player_error_retries_exhausted">No se pudo reconectar tras %1$d intentos.</string>
     <string name="player_btn_close">Cerrar Reproductor</string>
     <string name="player_btn_aspect">Proporción</string>
     <string name="player_aspect_auto">Auto</string>

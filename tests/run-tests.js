@@ -12,7 +12,7 @@ import { EPGParser } from '../src/web/js/epg-parser.js';
 import { XtreamApi } from '../src/web/js/xtream-api.js';
 import { translations, SupportedLanguages, i18n } from '../src/web/js/localization.js';
 import { APP_VERSION, getCurrentVersion, parseCleanVersion, isNewerVersion, selectReleaseAssets, checkForUpdate } from '../src/web/js/version.js';
-import { VideoPlayerController, MultiScreenController, WebGlVideoUpscaler, computeOverlayLayout, IMAGE_BOOST_MODES, IMAGE_BOOST_PRESETS } from '../src/web/js/player.js';
+import { VideoPlayerController, MultiScreenController, WebGlVideoUpscaler, computeOverlayLayout, IMAGE_BOOST_MODES, IMAGE_BOOST_PRESETS, RECONNECT_BACKOFF_MS, normalizeAutoReconnectMaxRetries } from '../src/web/js/player.js';
 import {
   cleanMediaTitle,
   parseAdoroCinemaHtml,
@@ -134,7 +134,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 295, `Esperado exatamente 295 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 303, `Esperado exatamente 303 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -4459,6 +4459,454 @@ await test('Android MainActivity.kt permite listas >50MB em dispositivos nao low
 
   assert.match(mainActivityKt, /val maxChars = if \(isLowMemoryDevice\(\)\) 16_000_000 else 128_000_000/);
   assert.match(mainActivityKt, /StringBuilder\(initialCapacity\)/);
+});
+
+console.log('\n--- 36. Testes de Auto-Reconexão (Infinito ou Máximo Configurável) ---');
+
+await test('StorageService persiste autoReconnect (padrão true) e autoReconnectMaxRetries (padrão 0 = infinito, clamp 0..999)', async () => {
+  const prevStorage = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+  try {
+    const s = new StorageService();
+    const def = s.getSettings();
+    assert.equal(def.autoReconnect, true);
+    assert.equal(def.autoReconnectMaxRetries, 0);
+
+    s.saveSettings({ autoReconnect: false, autoReconnectMaxRetries: 5 });
+    const saved = s.getSettings();
+    assert.equal(saved.autoReconnect, false);
+    assert.equal(saved.autoReconnectMaxRetries, 5);
+
+    s.saveSettings({ autoReconnect: true, autoReconnectMaxRetries: -10 });
+    assert.equal(s.getSettings().autoReconnectMaxRetries, 0);
+
+    s.saveSettings({ autoReconnect: true, autoReconnectMaxRetries: 5000 });
+    assert.equal(s.getSettings().autoReconnectMaxRetries, 999);
+
+    assert.equal(normalizeAutoReconnectMaxRetries('abc'), 0);
+    assert.equal(normalizeAutoReconnectMaxRetries(15), 15);
+    assert.ok(Array.isArray(RECONNECT_BACKOFF_MS) && RECONNECT_BACKOFF_MS.length >= 3);
+  } finally {
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+});
+
+await test('VideoPlayerController gerencia reconexão desativada, finita, infinita, reset em playing, live ended vs VOD ended e bridges nativas', async () => {
+  const prevWindow = globalThis.window;
+
+  const makeMockVideo = () => {
+    const listeners = {};
+    return {
+      listeners,
+      style: {},
+      paused: false,
+      addEventListener: (ev, fn) => {
+        if (!listeners[ev]) listeners[ev] = [];
+        listeners[ev].push(fn);
+      },
+      removeEventListener: () => {},
+      pause: () => {},
+      removeAttribute: () => {},
+      load: () => {},
+      play: () => Promise.resolve(),
+      emit: (ev) => {
+        for (const fn of (listeners[ev] || [])) fn();
+      }
+    };
+  };
+
+  try {
+    const hlsErrors = [];
+    class MockHls {
+      static isSupported() { return true; }
+      static Events = {
+        AUDIO_TRACKS_UPDATED: 'a',
+        AUDIO_TRACK_SWITCHED: 'b',
+        SUBTITLE_TRACKS_UPDATED: 'c',
+        SUBTITLE_TRACK_SWITCH: 'd',
+        MANIFEST_PARSED: 'e',
+        ERROR: 'err'
+      };
+      static ErrorTypes = { NETWORK_ERROR: 'NETWORK_ERROR', MEDIA_ERROR: 'MEDIA_ERROR' };
+      constructor() {
+        this.handlers = {};
+        hlsErrors.push(this);
+      }
+      on(ev, fn) { this.handlers[ev] = fn; }
+      loadSource() {}
+      attachMedia() {}
+      startLoad() {}
+      destroy() {}
+      emitFatal() {
+        this.handlers[MockHls.Events.ERROR]?.(MockHls.Events.ERROR, {
+          fatal: true,
+          type: MockHls.ErrorTypes.NETWORK_ERROR,
+          details: 'manifestLoadError'
+        });
+      }
+    }
+
+    globalThis.window = {
+      addEventListener: () => {},
+      Hls: MockHls
+    };
+
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+    const liveItem = { id: 'live-1', name: 'Canal Ao Vivo', type: 'live', url: 'http://iptv.test/live/u/p/10.m3u8' };
+    const vodItem = { id: 'vod-1', name: 'Filme VOD', type: 'movie', url: 'http://cdn.test/movie.mp4' };
+
+    // 1. Auto-reconnect desativado -> emite erro imediato sem agendar retry
+    {
+      const video = makeMockVideo();
+      const ctrl = new VideoPlayerController(video, null);
+      ctrl._reconnectDelayOverrideMs = 5;
+      ctrl.setAutoReconnectConfig({ enabled: false, maxRetries: 0 });
+      const states = [];
+      ctrl.onStateChange = (st, d) => states.push({ st, d });
+      hlsErrors.length = 0;
+      await ctrl.playStream(liveItem, '', 'hls', 'hls');
+      for (let i = 0; i < 6 && hlsErrors.length > 0; i++) {
+        if (states.some(s => s.st === 'error')) break;
+        hlsErrors[hlsErrors.length - 1].emitFatal();
+      }
+      assert.equal(states.some(s => s.st === 'reconnecting'), false);
+      assert.equal(states.some(s => s.st === 'error'), true);
+      ctrl.stop();
+    }
+
+    // 2. Máximo finito (maxRetries=2) -> reconecta 2 vezes e depois emite erro retriesExhausted=true
+    {
+      const video = makeMockVideo();
+      const ctrl = new VideoPlayerController(video, null);
+      ctrl._reconnectDelayOverrideMs = 5;
+      ctrl.setAutoReconnectConfig({ enabled: true, maxRetries: 2 });
+      const states = [];
+      ctrl.onStateChange = (st, d) => states.push({ st, d });
+      hlsErrors.length = 0;
+      await ctrl.playStream(liveItem, '', 'hls', 'hls');
+
+      const failCurrentCycle = () => {
+        for (let i = 0; i < 6; i++) {
+          const cur = hlsErrors[hlsErrors.length - 1];
+          if (!cur || !ctrl._activeAttempt) break;
+          cur.emitFatal();
+        }
+      };
+
+      failCurrentCycle(); // ativa tentativa 1
+      await waitMs(35);
+      failCurrentCycle(); // ativa tentativa 2
+      await waitMs(35);
+      failCurrentCycle(); // esgota maxRetries=2 -> error
+
+      const reconnectStates = states.filter(s => s.st === 'reconnecting');
+      assert.equal(reconnectStates.length, 2);
+      assert.equal(reconnectStates[0].d.attempt, 1);
+      assert.equal(reconnectStates[0].d.maxRetries, 2);
+      assert.equal(reconnectStates[1].d.attempt, 2);
+
+      const errState = states.find(s => s.st === 'error');
+      assert.ok(errState);
+      assert.equal(errState.d.retriesExhausted, true);
+      assert.equal(errState.d.attempts, 2);
+      ctrl.stop();
+    }
+
+    // 3. Infinito (maxRetries=0) -> tenta >3 vezes, reseta em playing, e cancela com stop()
+    {
+      const video = makeMockVideo();
+      const ctrl = new VideoPlayerController(video, null);
+      ctrl._reconnectDelayOverrideMs = 5;
+      ctrl.setAutoReconnectConfig({ enabled: true, maxRetries: 0 });
+      const states = [];
+      ctrl.onStateChange = (st, d) => states.push({ st, d });
+      hlsErrors.length = 0;
+      await ctrl.playStream(liveItem, '', 'hls', 'hls');
+
+      const failCurrentCycle = () => {
+        for (let i = 0; i < 6; i++) {
+          const cur = hlsErrors[hlsErrors.length - 1];
+          if (!cur || !ctrl._activeAttempt) break;
+          cur.emitFatal();
+        }
+      };
+
+      for (let round = 0; round < 4; round++) {
+        failCurrentCycle();
+        await waitMs(30);
+      }
+      const reconnectsBeforePlay = states.filter(s => s.st === 'reconnecting');
+      assert.equal(reconnectsBeforePlay.length, 4);
+      assert.equal(reconnectsBeforePlay[3].d.attempt, 4);
+      assert.equal(reconnectsBeforePlay[3].d.maxRetries, 0);
+      assert.equal(states.some(s => s.st === 'error'), false);
+
+      // Evento playing deve zerar contador de tentativas
+      video.emit('playing');
+      assert.equal(ctrl._reconnectAttempts, 0);
+
+      // Live ended deve disparar reconexão; VOD ended NÃO deve
+      failCurrentCycle();
+      const afterReset = states.filter(s => s.st === 'reconnecting');
+      assert.equal(afterReset[afterReset.length - 1].d.attempt, 1);
+      ctrl.stop();
+      assert.equal(ctrl._reconnectTimer, null);
+
+      await ctrl.playStream(liveItem, '', 'hls', 'hls');
+      const countBeforeLiveEnd = states.filter(s => s.st === 'reconnecting').length;
+      video.emit('ended');
+      assert.equal(states.filter(s => s.st === 'reconnecting').length, countBeforeLiveEnd + 1);
+      ctrl.stop();
+
+      await ctrl.playStream(vodItem, '', 'auto', 'hls');
+      const countBeforeVodEnd = states.filter(s => s.st === 'reconnecting').length;
+      video.emit('ended');
+      assert.equal(states.filter(s => s.st === 'reconnecting').length, countBeforeVodEnd);
+      ctrl.stop();
+    }
+
+    // 4. Sincronização AndroidBridge e Desktop VLC
+    {
+      const androidCalls = [];
+      globalThis.window = {
+        addEventListener: () => {},
+        androidBridge: {
+          setAutoReconnectConfig: (en, max) => androidCalls.push({ en, max }),
+          setFallbackUrls: () => {},
+          setImageBoost: () => {},
+          playStream: () => {},
+          stopStream: () => {},
+          updatePlayerLayout: () => {}
+        }
+      };
+      const ctrlA = new VideoPlayerController(makeMockVideo(), null);
+      ctrlA.setAutoReconnectConfig({ enabled: true, maxRetries: 10 });
+      await ctrlA.playStream(liveItem, '', 'auto', 'hls');
+      assert.ok(androidCalls.some(c => c.en === true && c.max === 10));
+      ctrlA.stop();
+
+      const vlcMsgs = [];
+      globalThis.window = {
+        addEventListener: () => {},
+        chrome: { webview: { postMessage: (m) => vlcMsgs.push(m) } }
+      };
+      const ctrlV = new VideoPlayerController(makeMockVideo(), null);
+      ctrlV.setAutoReconnectConfig({ enabled: false, maxRetries: 3 });
+      await ctrlV.playStream(liveItem, '', 'auto', 'vlc');
+      assert.ok(vlcMsgs.some(m => m.action === 'SET_AUTO_RECONNECT' && m.enabled === false && m.maxRetries === 3));
+      assert.ok(vlcMsgs.some(m => m.action === 'PLAY' && m.autoReconnect === false && m.autoReconnectMaxRetries === 3));
+      ctrlV.stop();
+    }
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+await test('Paridade UI, Android Media3, Desktop LibVLC e i18n para Auto-Reconexão', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const androidHtml = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/index.html'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const androidAppJs = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/app.js'), 'utf8');
+  const vpmKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
+  const bridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
+  const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+  const strEn = readFileSync(resolve(rootDir, 'src/android/app/src/main/res/values/strings.xml'), 'utf8');
+  const strPt = readFileSync(resolve(rootDir, 'src/android/app/src/main/res/values-pt-rBR/strings.xml'), 'utf8');
+  const strEs = readFileSync(resolve(rootDir, 'src/android/app/src/main/res/values-es/strings.xml'), 'utf8');
+
+  assert.equal(html, androidHtml);
+  assert.equal(appJs, androidAppJs);
+  assert.match(html, /id="settings-auto-reconnect"/);
+  assert.match(html, /id="settings-auto-reconnect-retries-select"/);
+  assert.match(appJs, /id="sub-auto-reconnect"/);
+  assert.match(appJs, /id="sub-auto-reconnect-retries"/);
+  assert.match(appJs, /case 'reconnecting':/);
+
+  assert.match(bridgeKt, /fun setAutoReconnectConfig\(enabled: Boolean, maxRetries: Int\)/);
+  assert.match(vpmKt, /fun setAutoReconnectConfig\(enabled: Boolean, maxRetries: Int\)/);
+  assert.match(vpmKt, /scheduleReconnectIfAllowed/);
+  assert.match(vpmKt, /onIsPlayingChanged/);
+  assert.match(vpmKt, /Player\.STATE_ENDED/);
+
+  assert.match(mainFormCs, /SET_AUTO_RECONNECT/);
+  assert.match(mainFormCs, /HandleVlcReconnectOrError/);
+  assert.match(mainFormCs, /EndReached/);
+
+  for (const xml of [strEn, strPt, strEs]) {
+    assert.match(xml, /name="player_reconnecting"/);
+    assert.match(xml, /name="player_reconnecting_infinite"/);
+    assert.match(xml, /name="player_error_retries_exhausted"/);
+  }
+});
+
+await test('Reconexão em oscilação desativa lowLatencyMode, trava maxLiveSyncPlaybackRate=1, reseta playbackRate e desmonta engine sem degradar HLS confirmado', async () => {
+  const prevWindow = globalThis.window;
+  const hlsConfigs = [];
+  const hlsDestroys = [];
+  const mpegtsStarts = [];
+
+  class MockHls {
+    static isSupported() { return true; }
+    static Events = {
+      AUDIO_TRACKS_UPDATED: 'a',
+      AUDIO_TRACK_SWITCHED: 'b',
+      SUBTITLE_TRACKS_UPDATED: 'c',
+      SUBTITLE_TRACK_SWITCH: 'd',
+      MANIFEST_PARSED: 'e',
+      ERROR: 'err'
+    };
+    static ErrorTypes = { NETWORK_ERROR: 'NETWORK_ERROR', MEDIA_ERROR: 'MEDIA_ERROR' };
+    constructor(cfg) {
+      this.cfg = cfg;
+      this.handlers = {};
+      this.destroyed = false;
+      hlsConfigs.push(cfg);
+    }
+    on(ev, fn) { this.handlers[ev] = fn; }
+    loadSource() {}
+    attachMedia() {}
+    startLoad() {}
+    destroy() {
+      this.destroyed = true;
+      hlsDestroys.push(this);
+    }
+    emitFatal() {
+      this.handlers[MockHls.Events.ERROR]?.(MockHls.Events.ERROR, {
+        fatal: true,
+        type: MockHls.ErrorTypes.NETWORK_ERROR,
+        details: 'manifestLoadError'
+      });
+    }
+  }
+
+  const MockMpegts = {
+    isSupported: () => true,
+    Events: { ERROR: 'error' },
+    createPlayer: (cfg) => {
+      mpegtsStarts.push(cfg.url);
+      return {
+        attachMediaElement() {},
+        load() {},
+        play: () => Promise.resolve(),
+        on() {},
+        pause() {},
+        unload() {},
+        detachMediaElement() {},
+        destroy() {}
+      };
+    }
+  };
+
+  const listeners = {};
+  const mockVideo = {
+    style: {},
+    paused: false,
+    playbackRate: 1.15,
+    defaultPlaybackRate: 1.15,
+    addEventListener: (ev, fn) => {
+      if (!listeners[ev]) listeners[ev] = [];
+      listeners[ev].push(fn);
+    },
+    removeEventListener: () => {},
+    pause: () => {},
+    removeAttribute: () => {},
+    load: () => {},
+    play: () => Promise.resolve(),
+    emit: (ev) => {
+      for (const fn of (listeners[ev] || [])) fn();
+    }
+  };
+
+  try {
+    globalThis.window = {
+      addEventListener: () => {},
+      Hls: MockHls,
+      mpegts: MockMpegts
+    };
+
+    const ctrl = new VideoPlayerController(mockVideo, null);
+    ctrl._reconnectDelayOverrideMs = 5;
+    ctrl.setAutoReconnectConfig({ enabled: true, maxRetries: 0 });
+    const states = [];
+    ctrl.onStateChange = (st, d) => states.push({ st, d });
+
+    await ctrl.playStream(
+      { id: 'live-osc', name: 'Canal Oscilante', type: 'live', url: 'http://iptv.test/u/p/77' },
+      '',
+      'auto',
+      'hls'
+    );
+
+    assert.equal(hlsConfigs.length, 1);
+    assert.equal(hlsConfigs[0].lowLatencyMode, false);
+    assert.equal(hlsConfigs[0].maxLiveSyncPlaybackRate, 1);
+    assert.equal(hlsConfigs[0].stretchShortVideoTrack, true);
+    assert.ok(hlsConfigs[0].maxBufferHole >= 2.5);
+    assert.ok(hlsConfigs[0].maxAudioFramesDrift >= 8);
+    assert.ok(hlsConfigs[0].nudgeMaxRetry >= 10);
+    assert.ok(hlsConfigs[0].liveSyncDurationCount >= 4);
+    assert.ok(hlsConfigs[0].fragLoadingMaxRetry >= 4);
+    assert.ok(hlsConfigs[0].levelLoadingMaxRetry >= 4);
+    assert.equal(mockVideo.playbackRate, 1);
+    assert.equal(mockVideo.defaultPlaybackRate, 1);
+
+    // Paridade Desktop LibVLC (--no-audio-time-stretch + cache 3500ms) e Android Media3 LiveConfiguration 1.0f
+    const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+    const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+    const vpmKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
+    assert.match(mainFormCs, /"--no-audio-time-stretch"/);
+    assert.match(mainFormCs, /":no-audio-time-stretch"/);
+    assert.match(mainFormCs, /"--network-caching=3500"/);
+    assert.match(mainFormCs, /":network-caching=3500"/);
+    assert.match(vpmKt, /setMinPlaybackSpeed\(1\.0f\)/);
+    assert.match(vpmKt, /setMaxPlaybackSpeed\(1\.0f\)/);
+
+    // Simula playback confirmado e mutação externa de playbackRate (catch-up WSOLA)
+    mockVideo.emit('playing');
+    mockVideo.playbackRate = 1.08;
+    mockVideo.defaultPlaybackRate = 1.08;
+
+    // Oscilação via ended duplicado deve agendar 1 retry, destruir engine imediato e zerar playbackRate
+    mockVideo.emit('ended');
+    mockVideo.emit('ended');
+    assert.equal(states.filter(s => s.st === 'reconnecting').length, 1);
+    assert.equal(hlsDestroys.length, 1);
+    assert.equal(mockVideo.playbackRate, 1);
+    assert.equal(mockVideo.defaultPlaybackRate, 1);
+
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(hlsConfigs.length, 2, 'Deve reconectar no HLS confirmado sem degradar para mpegts');
+    assert.equal(mpegtsStarts.length, 0);
+
+    // Falha fatal após candidato já confirmado também deve reconectar nele antes de cair para .ts
+    mockVideo.emit('playing');
+    mockVideo.playbackRate = 1.12;
+    const hlsInst = hlsDestroys.length;
+    assert.equal(ctrl.hls !== null, true);
+    ctrl.hls.handlers[MockHls.Events.ERROR](MockHls.Events.ERROR, {
+      fatal: true,
+      type: MockHls.ErrorTypes.NETWORK_ERROR,
+      details: 'manifestLoadError'
+    });
+    assert.equal(hlsDestroys.length, hlsInst + 1);
+    assert.equal(mockVideo.playbackRate, 1);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(hlsConfigs.length, 3);
+    assert.equal(mpegtsStarts.length, 0);
+
+    ctrl.stop();
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });
 
 console.log(`\n========================================`);

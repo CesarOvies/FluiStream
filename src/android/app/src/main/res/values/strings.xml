@@ -4,6 +4,9 @@
     <string name="player_loading">Loading stream…</string>
     <string name="player_error_playback">Unable to play this stream.</string>
     <string name="player_error_network">Network error while connecting to stream.</string>
+    <string name="player_reconnecting">Connection lost. Reconnecting… (attempt %1$d/%2$d)</string>
+    <string name="player_reconnecting_infinite">Connection lost. Reconnecting… (attempt %1$d • ∞)</string>
+    <string name="player_error_retries_exhausted">Unable to reconnect after %1$d attempts.</string>
     <string name="player_btn_close">Close Player</string>
     <string name="player_btn_aspect">Aspect</string>
     <string name="player_aspect_auto">Auto</string>

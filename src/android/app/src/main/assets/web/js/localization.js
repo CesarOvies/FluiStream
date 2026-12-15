@@ -308,7 +308,15 @@ export const translations = {
     profileLoadingSyncing: 'Sincronizando conteúdo...',
     profileLoadingProcessing: 'Processando categorias e canais...',
     profileLoadingEpg: 'Carregando guia de programação (EPG)...',
-    profileLoadingReady: 'Tudo pronto! Entrando...'
+    profileLoadingReady: 'Tudo pronto! Entrando...',
+    autoReconnectLabel: 'Reconectar automaticamente em caso de falha',
+    autoReconnectHelp: 'Tenta retomar o canal automaticamente quando a conexão cair. Desative se o provedor bloquear reconexões repetidas.',
+    autoReconnectMaxRetriesLabel: 'Máximo de tentativas de reconexão',
+    autoReconnectMaxRetriesHelp: 'Escolha um limite de tentativas ou Infinito (∞) para continuar tentando até o canal voltar.',
+    autoReconnectInfinite: 'Infinito (∞)',
+    playerReconnecting: 'Conexão perdida. Reconectando... (tentativa {attempt}/{max})',
+    playerReconnectingInfinite: 'Conexão perdida. Reconectando... (tentativa {attempt} • ∞)',
+    playerErrorRetriesExhausted: 'Não foi possível reconectar após {max} tentativas.'
   },
   'en-US': {
     appName: 'FluiStream',
@@ -605,7 +613,15 @@ export const translations = {
     profileLoadingSyncing: 'Syncing remote content...',
     profileLoadingProcessing: 'Processing categories and channels...',
     profileLoadingEpg: 'Loading TV guide (EPG)...',
-    profileLoadingReady: 'All set! Entering...'
+    profileLoadingReady: 'All set! Entering...',
+    autoReconnectLabel: 'Auto-reconnect on stream failure',
+    autoReconnectHelp: 'Automatically tries to resume playback if the connection drops. Disable if your provider blocks repeated reconnects.',
+    autoReconnectMaxRetriesLabel: 'Maximum reconnection attempts',
+    autoReconnectMaxRetriesHelp: 'Choose an attempt limit or Infinite (∞) to keep retrying until the channel comes back.',
+    autoReconnectInfinite: 'Infinite (∞)',
+    playerReconnecting: 'Connection lost. Reconnecting... (attempt {attempt}/{max})',
+    playerReconnectingInfinite: 'Connection lost. Reconnecting... (attempt {attempt} • ∞)',
+    playerErrorRetriesExhausted: 'Unable to reconnect after {max} attempts.'
   },
   'es': {
     appName: 'FluiStream',
@@ -902,7 +918,15 @@ export const translations = {
     profileLoadingSyncing: 'Sincronizando contenido...',
     profileLoadingProcessing: 'Procesando categorías y canales...',
     profileLoadingEpg: 'Cargando guía de programación (EPG)...',
-    profileLoadingReady: '¡Todo listo! Entrando...'
+    profileLoadingReady: '¡Todo listo! Entrando...',
+    autoReconnectLabel: 'Reconectar automáticamente en caso de fallo',
+    autoReconnectHelp: 'Intenta reanudar el canal automáticamente si cae la conexión. Desactívelo si su proveedor bloquea reconexiones repetidas.',
+    autoReconnectMaxRetriesLabel: 'Máximo de intentos de reconexión',
+    autoReconnectMaxRetriesHelp: 'Elija un límite de intentos o Infinito (∞) para seguir intentando hasta que vuelva el canal.',
+    autoReconnectInfinite: 'Infinito (∞)',
+    playerReconnecting: 'Conexión perdida. Reconectando... (intento {attempt}/{max})',
+    playerReconnectingInfinite: 'Conexión perdida. Reconectando... (intento {attempt} • ∞)',
+    playerErrorRetriesExhausted: 'No se pudo reconectar tras {max} intentos.'
   }
 };
 

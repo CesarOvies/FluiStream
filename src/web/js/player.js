@@ -5,6 +5,13 @@
 
 import { applyCorsProxy } from './network.js';
 
+export const RECONNECT_BACKOFF_MS = [2000, 3000, 5000, 8000, 10000];
+
+export function normalizeAutoReconnectMaxRetries(value) {
+  const parsed = parseInt(value, 10);
+  return Number.isFinite(parsed) ? Math.max(0, Math.min(999, parsed)) : 0;
+}
+
 export const IMAGE_BOOST_MODES = ['off', 'hd_plus', 'ultra_2k'];
 
 export const IMAGE_BOOST_PRESETS = {
@@ -575,11 +582,18 @@ export class VideoPlayerController {
     this._fullscreenResumeTimer = null;
     this._playbackSessionId = 0;
     this._activeAttempt = null;
+    this._lastConfirmedAttempt = null;
     this._html5Attempts = [];
     this._html5AttemptIdx = 0;
     this._suppressVideoError = false;
     this._vlcFallbackTried = false;
     this._webglCorsBlocked = false;
+    this.autoReconnect = true;
+    this.autoReconnectMaxRetries = 0; // 0 = infinito (∞)
+    this._reconnectAttempts = 0;
+    this._reconnectTimer = null;
+    this._reconnectDelayOverrideMs = null;
+    this._lastPlayArgs = null;
     this.webglUpscaler = (this.video && this.upscaleCanvas)
       ? new WebGlVideoUpscaler(this.video, this.upscaleCanvas, this.container, {
           onFallback: (reason) => this._handleWebGlFallback(reason)
@@ -600,12 +614,29 @@ export class VideoPlayerController {
     this.video.addEventListener('waiting', () => { if (!this.isStopped) this.notifyState('buffering'); });
     this.video.addEventListener('playing', () => {
       if (this._inNativeFullscreen) this._resumeAfterFullscreen = true;
+      this._reconnectAttempts = 0;
+      this._clearReconnectTimer();
+      this._resetVideoPlaybackRate();
+      if (!this.isStopped && this._activeAttempt && this._activeAttempt.sessionId === this._playbackSessionId) {
+        this._lastConfirmedAttempt = { kind: this._activeAttempt.kind, url: this._activeAttempt.url };
+      }
       if (!this.isStopped) {
         this._syncWebGlUpscaler(true);
         this.notifyState('playing');
       }
     });
     this.video.addEventListener('pause', () => { if (!this.isStopped) this.notifyState('paused'); });
+    this.video.addEventListener('ended', () => {
+      if (
+        !this.isStopped &&
+        this._reconnectTimer === null &&
+        this.currentItem?.type === 'live' &&
+        this.currentEngine !== 'vlc' &&
+        !(typeof window !== 'undefined' && window.androidBridge)
+      ) {
+        this._scheduleHtml5Reconnect(this._playbackSessionId, { type: 'STREAM_ENDED', details: 'LIVE_EOF' });
+      }
+    });
     this.video.addEventListener('canplay', () => {
       if (!this.isStopped) {
         this._syncWebGlUpscaler(true);
@@ -1017,12 +1048,117 @@ export class VideoPlayerController {
     return false;
   }
 
+  setAutoReconnectConfig({ enabled = true, maxRetries = 0 } = {}) {
+    this.autoReconnect = Boolean(enabled);
+    this.autoReconnectMaxRetries = normalizeAutoReconnectMaxRetries(maxRetries);
+    if (!this.autoReconnect) {
+      this._clearReconnectTimer();
+    }
+    if (typeof window !== 'undefined' && typeof window.androidBridge?.setAutoReconnectConfig === 'function') {
+      try {
+        window.androidBridge.setAutoReconnectConfig(this.autoReconnect, this.autoReconnectMaxRetries);
+      } catch {}
+    }
+    if (typeof window !== 'undefined' && window.chrome?.webview) {
+      this.notifyNativeVlc('SET_AUTO_RECONNECT', {
+        enabled: this.autoReconnect,
+        maxRetries: this.autoReconnectMaxRetries
+      });
+    }
+    return { enabled: this.autoReconnect, maxRetries: this.autoReconnectMaxRetries };
+  }
+
+  _resetVideoPlaybackRate() {
+    if (!this.video) return;
+    try {
+      if ('defaultPlaybackRate' in this.video) this.video.defaultPlaybackRate = 1;
+      if ('playbackRate' in this.video) this.video.playbackRate = 1;
+      if ('preservesPitch' in this.video) this.video.preservesPitch = true;
+    } catch {
+      // Ignore mock elements
+    }
+  }
+
+  _clearReconnectTimer() {
+    if (this._reconnectTimer !== null) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+  }
+
+  _getReconnectDelayMs(attemptNumber) {
+    if (typeof this._reconnectDelayOverrideMs === 'number' && Number.isFinite(this._reconnectDelayOverrideMs) && this._reconnectDelayOverrideMs >= 0) {
+      return this._reconnectDelayOverrideMs;
+    }
+    const idx = Math.min(Math.max(1, attemptNumber) - 1, RECONNECT_BACKOFF_MS.length - 1);
+    return RECONNECT_BACKOFF_MS[idx];
+  }
+
+  _scheduleHtml5Reconnect(sessionId, errorInfo = null) {
+    if (this.isStopped || sessionId !== this._playbackSessionId || !this.currentItem) return false;
+    if (!this.autoReconnect) return false;
+    if (this.autoReconnectMaxRetries > 0 && this._reconnectAttempts >= this.autoReconnectMaxRetries) {
+      return false;
+    }
+
+    // Desmonta engine anterior imediatamente para evitar áudio/MSE concorrente durante backoff
+    this._activeAttempt = null;
+    this._destroyHtml5Engines(true);
+    this._clearVideoSource(false);
+
+    this._reconnectAttempts += 1;
+    const delayMs = this._getReconnectDelayMs(this._reconnectAttempts);
+    this._clearReconnectTimer();
+    this.notifyState('reconnecting', {
+      attempt: this._reconnectAttempts,
+      maxRetries: this.autoReconnectMaxRetries,
+      delayMs,
+      error: errorInfo
+    });
+
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      if (this.isStopped || sessionId !== this._playbackSessionId || !this.currentItem) return;
+      const args = this._lastPlayArgs || {
+        item: this.currentItem,
+        corsProxy: '',
+        streamMode: this.currentStreamMode || 'auto',
+        playerEngine: this.currentEngine || 'hls'
+      };
+      const candidates = this.buildStreamCandidates(args.item.url, args.item.type, args.streamMode);
+      const isDesktopApp = typeof window !== 'undefined' && Boolean(window.chrome?.webview);
+      const queue = this._buildHtml5AttemptQueue(candidates, args.item, args.corsProxy, args.streamMode, isDesktopApp);
+      if (this._lastConfirmedAttempt) {
+        const confirmedIdx = queue.findIndex(
+          (q) => q.kind === this._lastConfirmedAttempt.kind && q.url === this._lastConfirmedAttempt.url
+        );
+        if (confirmedIdx > 0) {
+          const [confirmed] = queue.splice(confirmedIdx, 1);
+          queue.unshift(confirmed);
+        }
+      }
+      this._html5Attempts = queue;
+      this._html5AttemptIdx = 0;
+      this._lastHtml5Error = null;
+      this._clearVideoSource(false);
+      this._resetVideoPlaybackRate();
+      this._runHtml5Attempt(sessionId);
+    }, delayMs);
+
+    return true;
+  }
+
   /**
    * Carrega e reproduz uma URL de mídia
    */
   async playStream(item, corsProxy = '', streamMode = 'auto', playerEngine = 'hls') {
     if (!item || !item.url) return;
     const sessionId = ++this._playbackSessionId;
+    this._clearReconnectTimer();
+    this._reconnectAttempts = 0;
+    this._lastPlayArgs = { item, corsProxy, streamMode, playerEngine };
+    this._lastConfirmedAttempt = null;
+    this._resetVideoPlaybackRate();
     this.isStopped = false;
     this.currentItem = item;
     this.currentStreamMode = streamMode;
@@ -1043,6 +1179,9 @@ export class VideoPlayerController {
       this._destroyHtml5Engines(true);
       this._clearVideoSource(true);
       this.reportLayout();
+      if (typeof window.androidBridge.setAutoReconnectConfig === 'function') {
+        window.androidBridge.setAutoReconnectConfig(this.autoReconnect, this.autoReconnectMaxRetries);
+      }
       if (typeof window.androidBridge.setFallbackUrls === 'function') {
         window.androidBridge.setFallbackUrls(JSON.stringify(candidates.slice(1)));
       }
@@ -1072,13 +1211,19 @@ export class VideoPlayerController {
         title: item.name || '',
         itemType: item.type,
         aspectRatio: this.aspectRatio || 'auto',
-        imageBoost: this.imageBoost || 'off'
+        imageBoost: this.imageBoost || 'off',
+        autoReconnect: this.autoReconnect,
+        autoReconnectMaxRetries: this.autoReconnectMaxRetries
       });
 
       this.updateMediaSession(item);
-      requestAnimationFrame(() => this.reportLayout());
-      setTimeout(() => this.reportLayout(), 150);
-      setTimeout(() => this.notifyNativeVlc('GET_TRACKS'), 1200);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.reportLayout());
+      } else {
+        this.reportLayout();
+      }
+      setTimeout(() => { if (!this.isStopped) this.reportLayout(); }, 150);
+      setTimeout(() => { if (!this.isStopped) this.notifyNativeVlc('GET_TRACKS'); }, 1200);
       return;
     }
 
@@ -1223,25 +1368,42 @@ export class VideoPlayerController {
       return;
     }
 
-    this.notifyState('error', this._lastHtml5Error || { type: 'HTML5_VIDEO_ERROR', details: 'NO_SUPPORTED_STREAM' });
+    const errObj = this._lastHtml5Error || { type: 'HTML5_VIDEO_ERROR', details: 'NO_SUPPORTED_STREAM' };
+    if (this._scheduleHtml5Reconnect(sessionId, errObj)) {
+      return;
+    }
+    this.notifyState('error', {
+      ...errObj,
+      retriesExhausted: Boolean(this.autoReconnect && this.autoReconnectMaxRetries > 0 && this._reconnectAttempts >= this.autoReconnectMaxRetries),
+      attempts: this._reconnectAttempts
+    });
   }
 
   _startHlsAttempt(attempt, enableWorker = true) {
     const { sessionId, url } = attempt;
+    this._resetVideoPlaybackRate();
     this._configureVideoCrossOrigin(url, Boolean(attempt.corsProxied));
     try {
       this.hls = new window.Hls({
         enableWorker,
-        lowLatencyMode: true,
+        lowLatencyMode: false,
+        maxLiveSyncPlaybackRate: 1,
+        liveSyncDurationCount: 4,
+        liveMaxLatencyDurationCount: 10,
         backBufferLength: 60,
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
+        maxBufferHole: 2.5,
+        maxAudioFramesDrift: 8,
+        nudgeOffset: 0.25,
+        nudgeMaxRetry: 10,
+        stretchShortVideoTrack: true,
         manifestLoadingTimeOut: 10000,
-        manifestLoadingMaxRetry: 1,
+        manifestLoadingMaxRetry: 4,
         levelLoadingTimeOut: 10000,
-        levelLoadingMaxRetry: 1,
+        levelLoadingMaxRetry: 4,
         fragLoadingTimeOut: 12000,
-        fragLoadingMaxRetry: 1
+        fragLoadingMaxRetry: 4
       });
     } catch (err) {
       if (enableWorker) {
@@ -1297,6 +1459,13 @@ export class VideoPlayerController {
 
     let networkRetries = 0;
     let mediaRecoveries = 0;
+    if (window.Hls.Events.FRAG_BUFFERED) {
+      this.hls.on(window.Hls.Events.FRAG_BUFFERED, () => {
+        if (this.isStopped || sessionId !== this._playbackSessionId || this._activeAttempt !== attempt) return;
+        networkRetries = 0;
+        mediaRecoveries = 0;
+      });
+    }
     this.hls.on(window.Hls.Events.ERROR, (event, data) => {
       if (this.isStopped || sessionId !== this._playbackSessionId || this._activeAttempt !== attempt) return;
       if (!data?.fatal) return;
@@ -1305,7 +1474,7 @@ export class VideoPlayerController {
       switch (data.type) {
         case window.Hls.ErrorTypes.NETWORK_ERROR: {
           const isManifestErr = data.details === 'manifestLoadError' || data.details === 'manifestLoadTimeOut' || data.details === 'manifestParsingError';
-          if (!isManifestErr && networkRetries < 1) {
+          if (!isManifestErr && networkRetries < 3) {
             networkRetries++;
             this.hls?.startLoad();
             return;
@@ -1314,7 +1483,7 @@ export class VideoPlayerController {
           break;
         }
         case window.Hls.ErrorTypes.MEDIA_ERROR:
-          if (mediaRecoveries < 1 && this.hls) {
+          if (mediaRecoveries < 3 && this.hls) {
             mediaRecoveries++;
             this.hls.recoverMediaError();
             return;
@@ -1335,6 +1504,7 @@ export class VideoPlayerController {
 
   _startMpegtsAttempt(attempt) {
     const { sessionId, url } = attempt;
+    this._resetVideoPlaybackRate();
     this._configureVideoCrossOrigin(url, Boolean(attempt.corsProxied));
     try {
       this.mpegtsPlayer = window.mpegts.createPlayer(
@@ -1359,6 +1529,7 @@ export class VideoPlayerController {
   _startNativeAttempt(attempt) {
     const { sessionId, url } = attempt;
     this._suppressVideoError = false;
+    this._resetVideoPlaybackRate();
     this._configureVideoCrossOrigin(url, Boolean(attempt.corsProxied));
     this.video.src = url;
     this.video.load();
@@ -1374,10 +1545,22 @@ export class VideoPlayerController {
 
   _handleHtml5AttemptFailure(sessionId, errorType, details, extra = {}) {
     if (this.isStopped || sessionId !== this._playbackSessionId || !this._activeAttempt) return;
+    const failedAttempt = this._activeAttempt;
     this._activeAttempt = null;
     this._lastHtml5Error = { type: errorType, details, ...extra };
     this._destroyHtml5Engines(true);
     this._clearVideoSource(false);
+
+    // Se este candidato já estava tocando na sessão, reconecta nele antes de degradar para outro formato (ex: .m3u8 -> .ts)
+    if (
+      this.autoReconnect &&
+      this._lastConfirmedAttempt &&
+      this._lastConfirmedAttempt.kind === failedAttempt.kind &&
+      this._lastConfirmedAttempt.url === failedAttempt.url &&
+      this._scheduleHtml5Reconnect(sessionId, this._lastHtml5Error)
+    ) {
+      return;
+    }
 
     if (this._html5AttemptIdx + 1 < this._html5Attempts.length) {
       this._html5AttemptIdx++;
@@ -1389,7 +1572,15 @@ export class VideoPlayerController {
       return;
     }
 
-    this.notifyState('error', this._lastHtml5Error);
+    const errObj = this._lastHtml5Error || { type: errorType, details, ...extra };
+    if (this._scheduleHtml5Reconnect(sessionId, errObj)) {
+      return;
+    }
+    this.notifyState('error', {
+      ...errObj,
+      retriesExhausted: Boolean(this.autoReconnect && this.autoReconnectMaxRetries > 0 && this._reconnectAttempts >= this.autoReconnectMaxRetries),
+      attempts: this._reconnectAttempts
+    });
   }
 
   _fallbackToDesktopVlc(item, streamMode) {
@@ -1413,7 +1604,9 @@ export class VideoPlayerController {
       title: item.name || '',
       itemType: item.type,
       aspectRatio: this.aspectRatio || 'auto',
-      imageBoost: this.imageBoost || 'off'
+      imageBoost: this.imageBoost || 'off',
+      autoReconnect: this.autoReconnect,
+      autoReconnectMaxRetries: this.autoReconnectMaxRetries
     });
     this.updateMediaSession(item);
     if (typeof requestAnimationFrame === 'function') {
@@ -1884,6 +2077,7 @@ export class VideoPlayerController {
     if (!this.video) return;
     this._suppressVideoError = true;
     this.video.pause?.();
+    this._resetVideoPlaybackRate();
     this.video.removeAttribute?.('src');
     this.video.load?.();
     if (hide) this.video.style.display = 'none';
@@ -1913,6 +2107,10 @@ export class VideoPlayerController {
   stop() {
     const isAndroidApp = typeof window !== 'undefined' && Boolean(window.androidBridge);
     this._playbackSessionId++;
+    this._clearReconnectTimer();
+    this._reconnectAttempts = 0;
+    this._lastPlayArgs = null;
+    this._lastConfirmedAttempt = null;
     this._activeAttempt = null;
     this._html5Attempts = [];
     this._html5AttemptIdx = 0;
@@ -2108,9 +2306,15 @@ export class MultiScreenController {
     if (isHls && typeof window !== 'undefined' && window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({
         enableWorker: !slot.workerDisabledRetry,
-        lowLatencyMode: true,
+        lowLatencyMode: false,
+        maxLiveSyncPlaybackRate: 1,
         maxBufferLength: 20,
         maxMaxBufferLength: 40,
+        maxBufferHole: 2.5,
+        maxAudioFramesDrift: 8,
+        nudgeOffset: 0.25,
+        nudgeMaxRetry: 10,
+        stretchShortVideoTrack: true,
         manifestLoadingTimeOut: 10000,
         manifestLoadingMaxRetry: 1,
         fragLoadingTimeOut: 12000,

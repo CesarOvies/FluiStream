@@ -4,6 +4,9 @@
     <string name="player_loading">Carregando stream…</string>
     <string name="player_error_playback">Não foi possível reproduzir este stream.</string>
     <string name="player_error_network">Erro de rede ao conectar ao stream.</string>
+    <string name="player_reconnecting">Conexão perdida. Reconectando… (tentativa %1$d/%2$d)</string>
+    <string name="player_reconnecting_infinite">Conexão perdida. Reconectando… (tentativa %1$d • ∞)</string>
+    <string name="player_error_retries_exhausted">Não foi possível reconectar após %1$d tentativas.</string>
     <string name="player_btn_close">Fechar Player</string>
     <string name="player_btn_aspect">Proporção</string>
     <string name="player_aspect_auto">Auto</string>
