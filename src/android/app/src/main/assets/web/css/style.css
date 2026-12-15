@@ -167,21 +167,24 @@ body[data-effective-device-mode="tv"] .settings-tile,
 body[data-device-mode="tv"] .settings-tile,
 body.is-android-app .settings-tile {
   min-height: 68px;
-  padding: 0.7rem 0.85rem;
+  padding: 1rem 1.15rem;
+  gap: 0.85rem;
 }
 
 body[data-effective-device-mode="tv"] .settings-tile-grid,
 body[data-device-mode="tv"] .settings-tile-grid,
 body.is-android-app .settings-tile-grid {
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 0.95rem;
+  padding: 6px;
 }
 
 body[data-effective-device-mode="tv"] .settings-tile-icon,
 body[data-device-mode="tv"] .settings-tile-icon,
 body.is-android-app .settings-tile-icon {
-  width: 40px;
-  height: 40px;
+  width: 46px;
+  height: 46px;
+  font-size: 1.25rem;
 }
 
 body[data-effective-device-mode="tv"] .btn-icon,
@@ -1071,12 +1074,33 @@ body[data-device-mode="tv"] .btn-bento-refresh:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sidebar-items-toolbar > div {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 8rem;
+  justify-content: flex-end;
+}
+
+#items-count-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sidebar-items-toolbar .select-custom {
   padding: 0.25rem 0.5rem;
   font-size: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  flex: 1 1 6.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar-load-more-wrap {
@@ -2475,16 +2499,32 @@ body.desktop-mini-pip .player-wrapper {
   flex-shrink: 0;
 }
 
+.settings-tile-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
 .settings-tile-info h3,
 .settings-tile-info h4 {
   font-size: 1rem;
   font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: break-word;
   color: var(--text-primary);
   margin-bottom: 2px;
 }
 
 .settings-tile-info span {
   font-size: 0.78rem;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   color: var(--text-secondary);
 }
 
