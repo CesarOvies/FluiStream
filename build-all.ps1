@@ -56,9 +56,6 @@ if ($IncludeInternalWeb) {
     New-Item -ItemType Directory -Path $webOut | Out-Null
     Write-Host "--> [Interno] Empacotando Core UI Web..." -ForegroundColor Yellow
     Copy-Item -Path "$webDir\*" -Destination $webOut -Recurse -Force
-    if (Test-Path "$root\public") {
-        Copy-Item -Path "$root\public\*" -Destination $webOut -Recurse -Force
-    }
     $webZip = Join-Path $dist "FluiStream-v$Version-web-standalone.zip"
     Compress-Archive -Path "$webOut\*" -DestinationPath $webZip -Force
     Remove-Item -Path $webOut -Recurse -Force
