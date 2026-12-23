@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#06101E" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#F8FAFC" media="(prefers-color-scheme: light)" />
+
+  <title>FluiStream — Reprodutor M3U, EPG XMLTV &amp; Xtream Codes</title>
+  <meta name="description" content="Reprodutor nativo moderno e fluido de listas M3U/M3U8 com EPG XMLTV e Xtream Codes API para Windows, macOS, Linux e Android / Android TV. Downloads diretos e código aberto (MIT)." />
+
+  <link rel="canonical" href="https://cesarovies.github.io/FluiStream/" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="alternate icon" type="image/x-icon" href="favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
+  <link rel="help" type="text/plain" href="llms.txt" title="Resumo para IAs (llms.txt)" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://cesarovies.github.io/FluiStream/" />
+  <meta property="og:title" content="FluiStream — Reprodutor M3U, EPG XMLTV &amp; Xtream Codes" />
+  <meta property="og:description" content="Reprodutor nativo gratuito e portátil para Desktop (Windows, Linux, macOS) e Android / Android TV." />
+  <meta property="og:image" content="https://cesarovies.github.io/FluiStream/screenshots/home-hub.png" />
+  <meta property="og:image:alt" content="Painel inicial Bento do FluiStream com TV ao Vivo, Filmes, Séries, EPG e Favoritos" />
+  <meta property="og:locale" content="pt_BR" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="FluiStream — Reprodutor M3U, EPG XMLTV &amp; Xtream Codes" />
+  <meta name="twitter:description" content="Reprodutor nativo gratuito e portátil para Windows, macOS, Linux e Android / Android TV." />
+  <meta name="twitter:image" content="https://cesarovies.github.io/FluiStream/screenshots/home-hub.png" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "FluiStream",
+    "url": "https://cesarovies.github.io/FluiStream/",
+    "downloadUrl": "https://github.com/CesarOvies/FluiStream/releases",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows 10/11 x64, Linux x64/ARM64, macOS ARM64, Android, Android TV",
+    "softwareVersion": "1.2.17",
+    "isAccessibleForFree": true,
+    "license": "https://opensource.org/licenses/MIT",
+    "author": {
+      "@type": "Person",
+      "name": "Cesar Ovies",
+      "url": "https://github.com/CesarOvies"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "BRL"
+    },
+    "description": "Reprodutor nativo moderno e fluido de listas M3U/M3U8 com EPG XMLTV e Xtream Codes API para Desktop Portable e Android / Android TV."
+  }
+  </script>
+
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="landing.js"></script>
+</head>
+<body>
+  <a href="#main-title" class="skip-link visually-hidden">Pular para o conteúdo principal</a>
+
+  <header class="site-header">
+    <div class="container header-bar">
+      <a href="#topo" class="brand">
+        <img src="assets/logo.svg" alt="" width="36" height="36" />
+        <span translate="no">FluiStream</span>
+      </a>
+      <nav aria-label="Principal">
+        <ul class="nav-list">
+          <li><a href="#downloads">Downloads</a></li>
+          <li><a href="#capturas">Capturas</a></li>
+          <li><a href="#como-usar">Como usar</a></li>
+          <li><a href="https://github.com/CesarOvies/FluiStream">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="topo">
+    <!-- Hero -->
+    <section class="hero container" aria-labelledby="main-title">
+      <div class="hero-copy">
+        <p class="release-pill">
+          <span class="pill-dot" aria-hidden="true"></span>
+          <span>Versão atual: <strong data-version-tag>v1.2.17</strong></span>
+          <span aria-hidden="true">·</span>
+          <span>MIT · 100% Nativo · Zero Instalador</span>
+        </p>
+
+        <h1 id="main-title" tabindex="-1">Suas listas M3U, EPG e Xtream Codes em um player nativo e fluido.</h1>
+
+        <p class="hero-lead">
+          O <strong>FluiStream</strong> é um reprodutor multiplataforma para Windows, macOS, Linux, Android e Android TV.
+          Por rodar de forma 100% nativa (com LibVLC no Desktop e Media3 ExoPlayer no Android), evita bloqueios de
+          navegador como CORS, Mixed Content e codecs incompatíveis.
+        </p>
+
+        <p class="hero-note">
+          Reprodutor neutro e de código aberto: não inclui, hospeda ou fornece listas, canais ou conteúdos.
+        </p>
+
+        <div class="hero-actions">
+          <a href="#downloads" class="btn btn-primary">Baixar agora</a>
+          <a href="https://github.com/CesarOvies/FluiStream/releases" class="btn btn-secondary" data-releases-link>Todas as versões</a>
+        </div>
+        <p class="hero-os-shortcut hidden" id="hero-os-shortcut"></p>
+      </div>
+
+      <figure class="hero-media">
+        <button
+          type="button"
+          class="shot-trigger"
+          data-title="Home Hub Bento"
+          data-full-webp="screenshots/home-hub.webp"
+          data-full-png="screenshots/home-hub.png"
+          data-alt="Painel inicial Bento do FluiStream exibindo cartões de TV ao Vivo, Filmes, Séries, Ao Vivo com EPG e Favoritos"
+          data-caption="Home Hub Bento do FluiStream com acesso rápido a TV ao Vivo, Filmes, Séries, EPG XMLTV, Favoritos e Busca Global."
+        >
+          <picture>
+            <source srcset="screenshots/home-hub.webp" type="image/webp" />
+            <img
+              src="screenshots/home-hub.png"
+              alt="Painel inicial Bento do FluiStream exibindo cartões de TV ao Vivo, Filmes, Séries, Ao Vivo com EPG e Favoritos"
+              width="1280"
+              height="720"
+              fetchpriority="high"
+            />
+          </picture>
+        </button>
+        <figcaption>Home Hub Bento — clique na imagem para ampliar.</figcaption>
+      </figure>
+    </section>
+
+    <!-- Recursos -->
+    <section id="recursos" class="section container" aria-labelledby="recursos-title">
+      <div class="section-head">
+        <h2 id="recursos-title">Simples de entender, feito para rodar direto</h2>
+        <p>Uma interface única compartilhada entre computador, celular e TV, com foco em desempenho e clareza.</p>
+      </div>
+
+      <ul class="features-grid">
+        <li class="feature-card">
+          <h3>Home Hub &amp; Split-Pane</h3>
+          <p>Acesso rápido a TV ao Vivo, Filmes (VOD), Séries agrupadas por temporada, Favoritos, Histórico e Busca Global.</p>
+        </li>
+        <li class="feature-card">
+          <h3>3 Formas de Importação</h3>
+          <p>Carregue arquivo local <code>.m3u</code> / <code>.m3u8</code>, informe uma URL remota ou conecte via Xtream Codes API.</p>
+        </li>
+        <li class="feature-card">
+          <h3>EPG XMLTV em Tempo Real</h3>
+          <p>Detecta <code>x-tvg-url</code> automaticamente, mescla múltiplas fontes XMLTV e oferece ajuste de Timeshift de -12h a +12h.</p>
+        </li>
+        <li class="feature-card">
+          <h3>Motores Nativos de Vídeo</h3>
+          <p>LibVLCSharp no Desktop e AndroidX Media3 ExoPlayer no Android e Android TV, com suporte a HLS, MPEG-TS e controle remoto (D-Pad).</p>
+        </li>
+        <li class="feature-card">
+          <h3>Multi-Tela &amp; Controle Parental</h3>
+          <p>Layouts simultâneos de até 4 telas no Desktop (<code>2×2</code>, <code>1+3</code>, <code>1+2</code> e mais) e bloqueio por PIN SHA-256.</p>
+        </li>
+        <li class="feature-card">
+          <h3>Portátil &amp; Verificável</h3>
+          <p>Execução em User-Space sem exigir Administrador, auto-atualização no Desktop e hashes SHA-256 / SHA-512 em cada release.</p>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Downloads -->
+    <section id="downloads" class="section container" aria-labelledby="downloads-title">
+      <div class="section-head section-head-row">
+        <div>
+          <h2 id="downloads-title">Downloads para todas as plataformas</h2>
+          <p>
+            Atalhos diretos para a versão <strong data-version-tag>v1.2.17</strong> hospedada no GitHub Releases.
+            Os links atualizam automaticamente quando uma nova versão é publicada.
+          </p>
+        </div>
+        <a href="https://github.com/CesarOvies/FluiStream/releases/tag/v1.2.17" class="btn btn-secondary btn-compact" data-release-notes-link>Notas da versão</a>
+      </div>
+
+      <div class="downloads-grid" id="downloads-grid">
+        <article class="download-card" data-os="windows">
+          <div class="download-card-head">
+            <h3>Windows x64</h3>
+            <span class="badge-recommended hidden">Seu dispositivo</span>
+          </div>
+          <p class="download-meta">Portátil · .NET 10 + WebView2 + LibVLC</p>
+          <p class="download-desc">Extraia a pasta e execute <code>FluiStream.exe</code>. Não precisa de instalador nem permissão de Administrador.</p>
+          <div class="download-actions">
+            <a
+              class="btn btn-primary btn-block"
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-win-x64-portable.zip"
+              data-asset-key="win-x64-zip"
+            >
+              <span>Baixar Windows x64 (.zip)</span>
+              <span class="asset-size" data-size-for="win-x64-zip"></span>
+            </a>
+          </div>
+        </article>
+
+        <article class="download-card" data-os="macos">
+          <div class="download-card-head">
+            <h3>macOS (Apple Silicon)</h3>
+            <span class="badge-recommended hidden">Seu dispositivo</span>
+          </div>
+          <p class="download-meta">DMG instalador ou portátil · ARM64</p>
+          <p class="download-desc">Abra o <code>.dmg</code> e arraste para Aplicativos, ou use o pacote portátil para rodar de qualquer pasta.</p>
+          <div class="download-actions">
+            <a
+              class="btn btn-primary btn-block"
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-macOS.dmg"
+              data-asset-key="macos-dmg"
+            >
+              <span>Baixar macOS (.dmg)</span>
+              <span class="asset-size" data-size-for="macos-dmg"></span>
+            </a>
+            <div class="download-alt-links">
+              <a
+                href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-macOS.zip"
+                data-asset-key="macos-zip"
+              >macOS (.zip)</a>
+              <a
+                href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-osx-arm64-portable.tar.gz"
+                data-asset-key="osx-arm64-targz"
+              >osx-arm64 (.tar.gz)</a>
+              <a
+                href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-osx-arm64-portable.zip"
+                data-asset-key="osx-arm64-zip"
+              >osx-arm64 (.zip)</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="download-card" data-os="linux">
+          <div class="download-card-head">
+            <h3>Linux x64</h3>
+            <span class="badge-recommended hidden">Seu dispositivo</span>
+          </div>
+          <p class="download-meta">Portátil · Binário self-contained</p>
+          <p class="download-desc">Compatível com PCs e notebooks Linux 64 bits. Extraia e execute o binário <code>FluiStream</code>.</p>
+          <div class="download-actions">
+            <a
+              class="btn btn-primary btn-block"
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-linux-x64-portable.tar.gz"
+              data-asset-key="linux-x64-targz"
+            >
+              <span>Baixar Linux x64 (.tar.gz)</span>
+              <span class="asset-size" data-size-for="linux-x64-targz"></span>
+            </a>
+            <div class="download-alt-links">
+              <a
+                href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-linux-x64-portable.zip"
+                data-asset-key="linux-x64-zip"
+              >Linux x64 (.zip)</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="download-card" data-os="linux-arm64">
+          <div class="download-card-head">
+            <h3>Linux ARM64</h3>
+            <span class="badge-recommended hidden">Seu dispositivo</span>
+          </div>
+          <p class="download-meta">Portátil · Raspberry Pi e ARM64</p>
+          <p class="download-desc">Pacote self-contained para placas ARM 64 bits, servidores domésticos e mini PCs Linux.</p>
+          <div class="download-actions">
+            <a
+              class="btn btn-primary btn-block"
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-linux-arm64-portable.tar.gz"
+              data-asset-key="linux-arm64-targz"
+            >
+              <span>Baixar Linux ARM64 (.tar.gz)</span>
+              <span class="asset-size" data-size-for="linux-arm64-targz"></span>
+            </a>
+            <div class="download-alt-links">
+              <a
+                href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-linux-arm64-portable.zip"
+                data-asset-key="linux-arm64-zip"
+              >Linux ARM64 (.zip)</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="download-card" data-os="android">
+          <div class="download-card-head">
+            <h3>Android &amp; Android TV</h3>
+            <span class="badge-recommended hidden">Seu dispositivo</span>
+          </div>
+          <p class="download-meta">APK Universal · API 24+ · Media3 ExoPlayer</p>
+          <p class="download-desc">Funciona em celulares, tablets, Android TV, Fire TV Stick e TV Box, com toque ou controle remoto (D-Pad).</p>
+          <div class="download-actions">
+            <a
+              class="btn btn-primary btn-block"
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/FluiStream-v1.2.17-android.apk"
+              data-asset-key="android-apk"
+            >
+              <span>Baixar Android / TV (.apk)</span>
+              <span class="asset-size" data-size-for="android-apk"></span>
+            </a>
+          </div>
+        </article>
+      </div>
+
+      <div class="integrity-bar">
+        <span>Verificação de integridade:</span>
+        <ul class="integrity-links">
+          <li>
+            <a
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/SHA256SUMS.txt"
+              data-asset-key="sha256"
+            >SHA256SUMS.txt</a>
+          </li>
+          <li>
+            <a
+              href="https://github.com/CesarOvies/FluiStream/releases/download/v1.2.17/SHA512SUMS.txt"
+              data-asset-key="sha512"
+            >SHA512SUMS.txt</a>
+          </li>
+          <li>
+            <a href="https://github.com/CesarOvies/FluiStream/releases">Ver histórico completo de releases no GitHub</a>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Capturas de tela -->
+    <section id="capturas" class="section container" aria-labelledby="capturas-title">
+      <div class="section-head">
+        <h2 id="capturas-title">Capturas de tela</h2>
+        <p>Imagens reais da interface usando a lista de demonstração embutida. Clique em qualquer captura para ampliar.</p>
+      </div>
+
+      <div class="gallery-grid">
+        <figure class="shot-card">
+          <button
+            type="button"
+            class="shot-trigger"
+            data-full-webp="screenshots/home-hub.webp"
+            data-full-png="screenshots/home-hub.png"
+            data-alt="Painel inicial Bento do FluiStream exibindo cartões de TV ao Vivo, Filmes, Séries, Ao Vivo com EPG e Favoritos"
+            data-caption="Home Hub Bento — atalhos para TV ao Vivo, Filmes, Séries, Ao Vivo com EPG, Favoritos e Destaques recentes."
+          >
+            <picture>
+              <source srcset="screenshots/home-hub.webp" type="image/webp" />
+              <img
+                src="screenshots/home-hub.png"
+                alt="Painel inicial Bento do FluiStream exibindo cartões de TV ao Vivo, Filmes, Séries, Ao Vivo com EPG e Favoritos"
+                width="1280"
+                height="720"
+                loading="lazy"
+              />
+            </picture>
+          </button>
+          <figcaption><strong>Home Hub Bento</strong> — painel principal com contadores por categoria e acesso ao EPG.</figcaption>
+        </figure>
+
+        <figure class="shot-card">
+          <button
+            type="button"
+            class="shot-trigger"
+            data-full-webp="screenshots/live-tv.webp"
+            data-full-png="screenshots/live-tv.png"
+            data-alt="Grade de canais de TV ao Vivo com campo de busca, ordenação e botão de favoritos em cada cartão"
+            data-caption="Catálogo de TV ao Vivo — busca rápida por item, ordenação e marcação de favoritos."
+          >
+            <picture>
+              <source srcset="screenshots/live-tv.webp" type="image/webp" />
+              <img
+                src="screenshots/live-tv.png"
+                alt="Grade de canais de TV ao Vivo com campo de busca, ordenação e botão de favoritos em cada cartão"
+                width="1280"
+                height="720"
+                loading="lazy"
+              />
+            </picture>
+          </button>
+          <figcaption><strong>Canais &amp; Filtros</strong> — grade limpa com busca instantânea e favoritos persistentes.</figcaption>
+        </figure>
+
+        <figure class="shot-card">
+          <button
+            type="button"
+            class="shot-trigger"
+            data-full-webp="screenshots/settings-hub.webp"
+            data-full-png="screenshots/settings-hub.png"
+            data-alt="Central de Configurações do FluiStream com opções de idioma, EPG, formato de stream, controle parental, multi-tela e modo do dispositivo"
+            data-caption="Central de Configurações — idioma (PT/EN/ES), fontes EPG, formato de stream, controle parental, multi-tela e modo Desktop/Mobile/TV."
+          >
+            <picture>
+              <source srcset="screenshots/settings-hub.webp" type="image/webp" />
+              <img
+                src="screenshots/settings-hub.png"
+                alt="Central de Configurações do FluiStream com opções de idioma, EPG, formato de stream, controle parental, multi-tela e modo do dispositivo"
+                width="1280"
+                height="720"
+                loading="lazy"
+              />
+            </picture>
+          </button>
+          <figcaption><strong>Central de Configurações</strong> — EPG, formato de transmissão, PIN parental e perfil de dispositivo.</figcaption>
+        </figure>
+
+        <figure class="shot-card">
+          <button
+            type="button"
+            class="shot-trigger"
+            data-full-webp="screenshots/multiscreen.webp"
+            data-full-png="screenshots/multiscreen.png"
+            data-alt="Seletor de layout Multi-Tela com seis opções de grade: 2x2, 1+3, 1+2, 2+1, 2x1 e 1x2"
+            data-caption="Multi-Tela (Desktop) — seis layouts para assistir até quatro transmissões simultâneas."
+          >
+            <picture>
+              <source srcset="screenshots/multiscreen.webp" type="image/webp" />
+              <img
+                src="screenshots/multiscreen.png"
+                alt="Seletor de layout Multi-Tela com seis opções de grade: 2x2, 1+3, 1+2, 2+1, 2x1 e 1x2"
+                width="1280"
+                height="720"
+                loading="lazy"
+              />
+            </picture>
+          </button>
+          <figcaption><strong>Multi-Tela</strong> — seis layouts de grade simultânea (2×2, 1+3, 1+2, 2+1, 2×1 e 1×2).</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Como usar -->
+    <section id="como-usar" class="section container" aria-labelledby="como-usar-title">
+      <div class="section-head">
+        <h2 id="como-usar-title">Como usar</h2>
+        <p>Três passos para começar a reproduzir suas próprias listas em qualquer plataforma.</p>
+      </div>
+
+      <ol class="steps-list">
+        <li>
+          <h3>Baixe o pacote do seu dispositivo</h3>
+          <p>Escolha Windows, macOS, Linux ou Android / TV na seção <a href="#downloads">Downloads</a> acima.</p>
+        </li>
+        <li>
+          <h3>Importe sua lista ou teste com a demo</h3>
+          <p>Abra o app e importe um arquivo <code>.m3u</code> / <code>.m3u8</code>, uma URL direta ou dados da API Xtream Codes — ou clique em <em>Carregar Lista de Demonstração</em>.</p>
+        </li>
+        <li>
+          <h3>Assista e organize do seu jeito</h3>
+          <p>Navegue por Ao Vivo, Filmes, Séries e Guia EPG XMLTV usando mouse, tela sensível ao toque ou controle remoto (D-Pad).</p>
+        </li>
+      </ol>
+
+      <div class="accordion-group" role="group" aria-label="Instruções por sistema operacional">
+        <details>
+          <summary>Windows e Linux (Portátil)</summary>
+          <div class="details-body">
+            <p>Extraia o arquivo <code>.zip</code> ou <code>.tar.gz</code> em qualquer pasta (como Documentos ou um pendrive) e execute <code>FluiStream.exe</code> (Windows) ou o binário <code>FluiStream</code> (Linux). Não exige instalador nem privilégios de Administrador.</p>
+            <p>Se quiser validar o arquivo antes de abrir, compare o hash com <code>SHA256SUMS.txt</code> ou <code>SHA512SUMS.txt</code>.</p>
+          </div>
+        </details>
+
+        <details>
+          <summary>macOS (DMG e primeira abertura)</summary>
+          <div class="details-body">
+            <p>Abra <code>FluiStream.dmg</code> e arraste <strong>FluiStream.app</strong> para a pasta <strong>Applications</strong>. Na primeira execução, o Gatekeeper pode pedir confirmação: clique com o botão direito (ou Control + Clique) no app, escolha <strong>Abrir</strong> e confirme em <strong>Abrir</strong>.</p>
+            <p>Se preferir liberar via Terminal:</p>
+            <div class="code-row">
+              <pre role="region" aria-label="Comando para liberar o FluiStream no macOS" tabindex="0"><code>xattr -cr /Applications/FluiStream.app</code></pre>
+              <button type="button" class="btn btn-secondary btn-compact" data-copy="xattr -cr /Applications/FluiStream.app">Copiar comando</button>
+            </div>
+          </div>
+        </details>
+
+        <details>
+          <summary>Android, Android TV e Fire TV</summary>
+          <div class="details-body">
+            <p>Baixe o arquivo <code>.apk</code>, habilite a instalação de fontes desconhecidas nas configurações do dispositivo e conclua a instalação.</p>
+            <p>Para instalar pela rede ou cabo via ADB:</p>
+            <div class="code-row">
+              <pre role="region" aria-label="Comando ADB para instalar o APK" tabindex="0"><code id="adb-command">adb install FluiStream-v1.2.17-android.apk</code></pre>
+              <button type="button" class="btn btn-secondary btn-compact" id="btn-copy-adb" data-copy="adb install FluiStream-v1.2.17-android.apk">Copiar comando</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- Aviso legal -->
+    <section class="section container" aria-labelledby="aviso-title">
+      <div class="disclaimer-box">
+        <h2 id="aviso-title">Aviso legal</h2>
+        <p>
+          O <strong>FluiStream</strong> é um reprodutor de mídia livre e neutro (licença MIT). Ele <strong>não</strong> hospeda,
+          fornece, distribui, indexa ou vende listas de reprodução, canais, filmes, séries ou transmissões.
+          Cada usuário é responsável pela legalidade e direitos autorais das listas M3U ou servidores Xtream que escolher reproduzir.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Desenvolvido por <a href="https://github.com/CesarOvies">Cesar Ovies</a> · Licença <a href="https://github.com/CesarOvies/FluiStream/blob/main/LICENSE">MIT</a></p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/CesarOvies/FluiStream">Código-fonte</a></li>
+        <li><a href="https://github.com/CesarOvies/FluiStream/releases">Releases</a></li>
+        <li><a href="llms.txt">llms.txt</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <!-- Lightbox nativo -->
+  <dialog id="lightbox" class="lightbox-dialog" closedby="any" aria-labelledby="lightbox-title">
+    <div class="lightbox-header">
+      <h1 id="lightbox-title" class="lightbox-title">Captura de tela</h1>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary btn-compact" id="lightbox-close" autofocus>Fechar</button>
+      </form>
+    </div>
+    <figure class="lightbox-figure">
+      <picture>
+        <source id="lightbox-source-webp" srcset="" type="image/webp" />
+        <img id="lightbox-img" src="" alt="" width="1280" height="720" />
+      </picture>
+      <figcaption id="lightbox-caption"></figcaption>
+    </figure>
+  </dialog>
+
+  <div id="live-status" class="visually-hidden" aria-live="polite"></div>
+</body>
+</html>
