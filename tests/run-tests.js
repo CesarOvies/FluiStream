@@ -2998,6 +2998,8 @@ await test('macOS: versão injetada pelo host (__fluiAppVersion), download diret
     assert.match(mainFormCs, /window\.__fluiAppVersion/);
     assert.match(updateServiceCs, /\.dmg/);
     assert.equal(buildMacSh.includes('grep -oPm1'), false, 'build-macos.sh não deve usar grep -P incompatível com macOS BSD grep');
+    assert.equal(buildMacSh.includes('"$ROOT_DIR/public/"'), false, 'build-macos.sh não deve sobrescrever web/ do app com public/ (GitHub Pages)');
+    assert.equal(buildAllPs1.includes('$root\\public'), false, 'build-all.ps1 não deve sobrescrever web/ do app com public/ (GitHub Pages)');
     assert.match(buildMacSh, /export const APP_VERSION = /);
     assert.match(buildAllPs1, /Update-PackagedWebVersion/);
     assert.match(releaseYml, /Verify macOS Bundle Version Matches Release/);

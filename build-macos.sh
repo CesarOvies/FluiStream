@@ -76,9 +76,6 @@ rm -rf "$BUILD_TEMP"
 # Sincronizar assets web para Resources/web e MacOS/web
 mkdir -p "$RESOURCES_DIR/web"
 rsync -a "$ROOT_DIR/src/web/" "$RESOURCES_DIR/web/"
-if [ -d "$ROOT_DIR/public" ]; then
-    rsync -a "$ROOT_DIR/public/" "$RESOURCES_DIR/web/" 2>/dev/null || true
-fi
 node - "$RESOURCES_DIR/web" "$VERSION" <<'NODE'
 const fs = require('fs');
 const path = require('path');
