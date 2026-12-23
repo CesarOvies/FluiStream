@@ -134,7 +134,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 303, `Esperado exatamente 303 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 306, `Esperado exatamente 306 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -1217,7 +1217,10 @@ await test('Histórico limitado e limpeza, Teste de Velocidade real e Update ape
 
   assert.match(html, /id="settings-history-limit-select"/);
   assert.match(html, /id="btn-clear-history"/);
-  assert.equal(html.includes('id="update-toast"'), false, 'Não deve renderizar popup flutuante de atualização');
+  assert.match(html, /id="update-toast"[^>]*popover="manual"/, 'Deve renderizar toast persistente de atualização com popover="manual"');
+  assert.match(html, /id="btn-toast-update"/);
+  assert.match(html, /id="btn-toast-dismiss"/);
+  assert.match(html, /id="btn-toast-close"/);
   assert.match(appJs, /runFreeSpeedTest\(/);
   assert.match(appJs, /notifyHostUpdateAvailable\(/);
   assert.match(mainFormCs, /DispatchPendingUpdateNotification/);
@@ -1283,7 +1286,7 @@ await test('Layout Mobile Portrait/Landscape e Insets Android evitam barras pres
 
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /id="sidebar-backdrop"/);
-  assert.match(html, /aria-controls="split-sidebar"/);
+  assert.match(html, /id="split-sidebar"/);
 
   assert.match(appJs, /setMobileSidebarOpen\(/);
   assert.match(appJs, /minViewportSide <= 900/);
@@ -1362,25 +1365,35 @@ await test('Vídeo permanece fixado no fundo sob categorias/modais/header e só 
   }
 });
 
-await test('Todos os botões Início (header, marca e barra de categorias) navegam para Home/Empty', () => {
+await test('Barra fixa Início removida e botão Voltar da sidebar (#btn-sidebar-home) navega para categorias/Home', () => {
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(__dirname, '..');
   const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const mainActivityKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
 
-  assert.match(html, /id="btn-back-categories"/);
-  assert.match(appJs, /btnBackCategories:\s*document\.getElementById\('btn-back-categories'\)/);
+  assert.equal(html.includes('id="category-nav-bar"'), false);
+  assert.equal(html.includes('id="btn-back-categories"'), false);
+  assert.equal(html.includes('id="btn-toggle-sidebar-mobile"'), false);
+  assert.match(html, /id="btn-sidebar-home"/);
+  assert.match(appJs, /btnSidebarHome:\s*document\.getElementById\('btn-sidebar-home'\)/);
   assert.match(appJs, /goHome\(\)\s*\{[\s\S]*this\.navigateToScreen\(this\.playlist\.items\.length > 0 \? 'home' : 'empty'\)/);
-  assert.match(appJs, /this\.dom\.btnBackCategories\.addEventListener\('click',\s*\(\)\s*=>\s*this\.goHome\(\)\)/);
+  assert.match(appJs, /this\.dom\.btnSidebarHome\.addEventListener\('click',[\s\S]*?this\.goHome\(\)/);
+  assert.match(appJs, /closePlayerAndReset\(\)\s*\{[\s\S]*?\|\|\s*this\.dom\.btnSidebarHome;/);
+  assert.equal(appJs.includes('btnBackCategories'), false);
+  assert.match(mainActivityKt, /getElementById\('btn-sidebar-home'\)/);
+  assert.equal(mainActivityKt.includes('btn-back-categories'), false);
 });
 
 await test('Layout fixo (categorias esquerda, player direita, EPG baixo) e 1-clique fullscreen em TV/Android', () => {
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(__dirname, '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
   const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
 
-  assert.match(css, /#btn-toggle-sidebar-mobile,\s*#btn-sidebar-close\s*\{\s*display:\s*none !important;/);
+  assert.equal(html.includes('id="btn-toggle-sidebar-mobile"'), false);
+  assert.match(css, /#btn-sidebar-close\s*\{\s*display:\s*none !important;/);
   assert.doesNotMatch(css, /\.split-pane-shell\s*\{\s*grid-template-columns:\s*1fr;/);
   assert.match(appJs, /isSingleClickFullscreenMode\(\)/);
   assert.match(appJs, /if \(this\.isSingleClickFullscreenMode\(\)\)\s*\{[\s\S]*this\.player\.toggleFullscreen\(\);/);
@@ -2315,6 +2328,13 @@ await test('StorageService: shouldRefreshProfile, intervalo autoRefreshIntervalH
 
     svc.saveSettings({ autoRefresh: false, autoRefreshIntervalHours: 6 });
     const now = Date.UTC(2026, 0, 10, 12, 0, 0);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_file_off', type: 'm3u_file', updatedAt: new Date(now - 24 * 3600000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_missing_off', type: 'xtream' }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh_off', type: 'm3u_url', updatedAt: new Date(now - 2 * 3600000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_stale_off', type: 'xtream', updatedAt: new Date(now - 6 * 3600000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_very_stale_off', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 25 * 3600000 }, now), false);
+
+    svc.saveSettings({ autoRefresh: true, autoRefreshIntervalHours: 6 });
     assert.equal(svc.shouldRefreshProfile({ id: 'p_file', type: 'm3u_file', updatedAt: new Date(now - 24 * 3600000).toISOString() }, now), false);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_missing', type: 'xtream' }, now), true);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh', type: 'm3u_url', updatedAt: new Date(now - 2 * 3600000).toISOString() }, now), false);
@@ -2324,13 +2344,22 @@ await test('StorageService: shouldRefreshProfile, intervalo autoRefreshIntervalH
     assert.equal(svc.shouldRefreshProfile({ id: 'p_num_fresh', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 2 * 3600000 }, now), false);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_num_stale', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 25 * 3600000 }, now), true);
 
+    // Intervalo de 72h deve ser respeitado mesmo com autoRefresh: true
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_1m', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 60000 }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_2h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 2 * 3600000 }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_71h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 71 * 3600000 }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_72h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 72 * 3600000 }, now), true);
+
     // Configuração independente por perfil
-    svc.saveProfile({ id: 'prof_24h', name: 'Casa 24h', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
-    svc.saveProfile({ id: 'prof_6h', name: 'Sala 6h', type: 'm3u_url', autoRefreshIntervalHours: 6, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
+    svc.saveProfile({ id: 'prof_24h', name: 'Casa 24h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 24, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
+    svc.saveProfile({ id: 'prof_6h', name: 'Sala 6h', type: 'm3u_url', autoRefresh: true, autoRefreshIntervalHours: 6, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
+    svc.saveProfile({ id: 'prof_off', name: 'Manual', type: 'xtream', autoRefresh: false, autoRefreshIntervalHours: 1, updatedAt: now - 100 * 3600000, playlistUpdatedAt: now - 100 * 3600000 });
     const saved24 = svc.getProfiles().find(p => p.id === 'prof_24h');
     const saved6 = svc.getProfiles().find(p => p.id === 'prof_6h');
+    const savedOff = svc.getProfiles().find(p => p.id === 'prof_off');
     assert.equal(svc.shouldRefreshProfile(saved24, now), false, 'Perfil 24h não deve recarregar com 10h');
     assert.equal(svc.shouldRefreshProfile(saved6, now), true, 'Perfil 6h deve recarregar com 10h');
+    assert.equal(svc.shouldRefreshProfile(savedOff, now), false, 'Perfil com autoRefresh=false não deve recarregar mesmo após 100h');
 
     svc.setActiveProfileId('prof_24h');
     assert.equal(svc.getSettings().autoRefreshIntervalHours, 24);
@@ -2344,7 +2373,8 @@ await test('StorageService: shouldRefreshProfile, intervalo autoRefreshIntervalH
     assert.equal(svc.shouldRefreshProfile(edited24, now), false);
 
     svc.saveSettings({ autoRefresh: true, autoRefreshIntervalHours: 12 });
-    assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh_auto', type: 'm3u_url', updatedAt: new Date(now - 60000).toISOString() }, now), true);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh_auto', type: 'm3u_url', updatedAt: new Date(now - 60000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_stale_auto', type: 'm3u_url', updatedAt: new Date(now - 12 * 3600000).toISOString() }, now), true);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_file_auto', type: 'm3u_file' }, now), false);
   });
 });
@@ -2630,6 +2660,37 @@ await test('Fast-path ao selecionar mesmo perfil dentro de 24h e controles de in
     assert.ok(translations[lang].autoRefreshIntervalLabel, `${lang} deve ter autoRefreshIntervalLabel`);
     assert.ok(translations[lang].autoRefreshIntervalHelp, `${lang} deve ter autoRefreshIntervalHelp`);
   }
+});
+
+await test('Regressão: autoRefresh=true com intervalo de 72h respeita janela em reentradas e mantém toggles sincronizados', async () => {
+  await withMockLocalStorage(async () => {
+    const svc = new StorageService();
+    const t0 = Date.UTC(2026, 11, 20, 12, 0, 0);
+    svc.saveProfile({
+      id: 'prof_72h',
+      name: 'Principal 72h',
+      type: 'xtream',
+      autoRefresh: true,
+      autoRefreshIntervalHours: 72,
+      updatedAt: t0,
+      playlistUpdatedAt: t0
+    });
+    svc.setActiveProfileId('prof_72h');
+    const prof = svc.getActiveProfile();
+
+    assert.equal(svc.shouldRefreshProfile(prof, t0 + 5 * 60000), false, 'Reentrada após 5min não deve atualizar');
+    assert.equal(svc.shouldRefreshProfile(prof, t0 + 3600000), false, 'Reentrada após 1h não deve atualizar');
+    assert.equal(svc.shouldRefreshProfile(prof, t0 + 72 * 3600000), true, 'Após 72h deve atualizar');
+  });
+
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const webHtml = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf-8');
+  const androidHtml = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/index.html'), 'utf-8');
+  assert.equal(androidHtml, webHtml, 'index.html Android deve estar sincronizado com src/web/index.html');
+  assert.match(webHtml, /id="settings-auto-refresh"[^>]*name="autoRefresh"/);
+  assert.match(webHtml, /id="chk-edit-auto-refresh"[^>]*name="editAutoRefresh"/);
+  assert.match(webHtml, /for="settings-auto-refresh"[\s\S]*?data-i18n="autoRefreshLabel"/);
+  assert.match(webHtml, /for="chk-edit-auto-refresh"[\s\S]*?data-i18n="autoRefreshLabel"/);
 });
 
 await test('Home Hub D-Pad alcança .btn-bento-refresh via ArrowDown, navega horizontalmente entre refreshes e preserva foco após atualizar', async () => {
@@ -3564,8 +3625,8 @@ console.log('\n--- 32. Testes de Image Boost / Super Resolution 2K (Web, Desktop
 
 await test('IMAGE_BOOST_MODES, VideoPlayerController e MultiScreenController devem aplicar presets, persistir e delegar para Android/VLC', async () => {
   assert.deepEqual(IMAGE_BOOST_MODES, ['off', 'hd_plus', 'ultra_2k']);
-  assert.equal(IMAGE_BOOST_PRESETS.hd_plus.svgFilterId, 'flui-boost-hd-plus');
-  assert.equal(IMAGE_BOOST_PRESETS.ultra_2k.svgFilterId, 'flui-boost-ultra-2k');
+  assert.equal(IMAGE_BOOST_PRESETS.hd_plus.svgFilterId, null);
+  assert.equal(IMAGE_BOOST_PRESETS.ultra_2k.svgFilterId, null);
   assert.equal(IMAGE_BOOST_PRESETS.ultra_2k.targetHeight, 1440);
   assert.ok(IMAGE_BOOST_PRESETS.ultra_2k.sharpenSigma > IMAGE_BOOST_PRESETS.hd_plus.sharpenSigma);
 
@@ -3630,14 +3691,16 @@ await test('IMAGE_BOOST_MODES, VideoPlayerController e MultiScreenController dev
       assert.equal(ctrl.setImageBoost('hd_plus'), 'hd_plus');
       assert.equal(videoEl.classList.contains('boost-hd-plus'), true);
       assert.equal(containerEl.classList.contains('boost-hd-plus'), true);
-      assert.match(videoEl.style.filter, /#flui-boost-hd-plus/);
+      assert.equal(videoEl.style.filter, 'contrast(1.04) saturate(1.05)');
+      assert.doesNotMatch(videoEl.style.filter, /url\(/);
       assert.equal(ctrl.hls.capLevelToPlayerSize, false);
       assert.equal(globalThis.localStorage.getItem('fluistream_image_boost'), 'hd_plus');
       assert.deepEqual(androidCalls[0], { fn: 'setImageBoost', mode: 'hd_plus' });
 
       assert.equal(ctrl.cycleImageBoost(), 'ultra_2k');
       assert.equal(videoEl.classList.contains('boost-ultra-2k'), true);
-      assert.match(videoEl.style.filter, /#flui-boost-ultra-2k/);
+      assert.equal(videoEl.style.filter, 'contrast(1.07) saturate(1.09)');
+      assert.doesNotMatch(videoEl.style.filter, /url\(/);
 
       await ctrl.playStream({ name: 'Canal FHD', type: 'live', url: 'http://ex.com/live/u/p/10.m3u8' }, '', 'auto', 'hls');
       const lastSetIdx = androidCalls.map(c => c.fn).lastIndexOf('setImageBoost');
@@ -3678,7 +3741,8 @@ await test('IMAGE_BOOST_MODES, VideoPlayerController e MultiScreenController dev
       ms.setImageBoost('hd_plus');
       ms.attachSlot(0, slotVideo, { id: 'ms1', name: 'Slot 1', type: 'live', url: 'http://ex.com/1.mp4' }, '', 'auto', 'hls', slotStage);
       assert.equal(slotVideo.classList.contains('boost-hd-plus'), true);
-      assert.match(slotVideo.style.filter, /#flui-boost-hd-plus/);
+      assert.equal(slotVideo.style.filter, 'contrast(1.04) saturate(1.05)');
+      assert.doesNotMatch(slotVideo.style.filter, /url\(/);
 
       ms.setImageBoost('ultra_2k');
       assert.equal(slotVideo.classList.contains('boost-ultra-2k'), true);
@@ -3723,9 +3787,12 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   const storageJs = readFileSync(resolve(rootDir, 'src/web/js/storage.js'), 'utf8');
   const swJs = readFileSync(resolve(rootDir, 'src/web/sw.js'), 'utf8');
 
-  assert.match(html, /id="flui-svg-shader-defs"/);
-  assert.match(html, /id="flui-boost-hd-plus"/);
-  assert.match(html, /id="flui-boost-ultra-2k"/);
+  assert.doesNotMatch(html, /feConvolveMatrix/);
+  assert.doesNotMatch(html, /url\(#flui-boost-/);
+  assert.doesNotMatch(playerJs, /feConvolveMatrix/);
+  assert.doesNotMatch(playerJs, /url\(#flui-boost-/);
+  assert.doesNotMatch(css, /feConvolveMatrix/);
+  assert.doesNotMatch(css, /url\(#flui-boost-/);
   assert.match(html, /id="main-video-upscale-canvas"/);
   assert.match(html, /id="player-boost-osd"/);
   assert.match(html, /id="select-image-boost"/);
@@ -3734,7 +3801,8 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   assert.match(html, /js\/app\.js\?v=2\.1\.0/);
 
   assert.match(css, /\.video-upscale-canvas/);
-  assert.match(css, /#player-wrapper\.webgl-upscale-active #main-video/);
+  assert.match(css, /#player-wrapper\.webgl-upscale-active #main-video\s*\{[^}]*filter:\s*none\s*!important/);
+  assert.doesNotMatch(css, /#player-wrapper\.webgl-upscale-active #main-video\s*\{[^}]*opacity:/);
   assert.match(css, /\.player-boost-osd/);
   assert.match(css, /#main-video\.boost-hd-plus/);
   assert.match(css, /#main-video\.boost-ultra-2k/);
@@ -3748,22 +3816,34 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   assert.match(playerJs, /export class WebGlVideoUpscaler/);
   assert.match(playerJs, /_configureVideoCrossOrigin\(/);
   assert.match(playerJs, /_syncWebGlUpscaler\(/);
+  assert.doesNotMatch(playerJs, /UNPACK_FLIP_Y_WEBGL/);
+  assert.match(playerJs, /1\.0 - a_texCoord\.y/);
+  assert.doesNotMatch(playerJs, /texSubImage2D/);
+  assert.doesNotMatch(playerJs, /requestVideoFrameCallback/);
+  assert.doesNotMatch(playerJs, /exp\(-abs\(/);
+  assert.match(playerJs, /getVideoPlaybackQuality/);
+  assert.match(playerJs, /WEBGL_FROZEN/);
+  assert.match(playerJs, /WEBGL_GL_ERROR/);
+  assert.match(playerJs, /WEBGL_TOO_SLOW/);
   assert.match(swJs, /CACHE_NAME\s*=\s*'fluistream-v2\.1\.0'/);
 
-  // Desktop Windows LibVLC & WebView2 VSR
+  // Desktop Windows LibVLC & WebView2 VSR (zero-copy D3D11 only, no CPU sharpen/postproc)
   const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
   const locCs = readFileSync(resolve(rootDir, 'src/desktop/LocalizationService.cs'), 'utf8');
   assert.match(mainFormCs, /NvidiaVpSuperResolution,VpSuperResolution/);
   assert.match(mainFormCs, /ApplyVlcImageBoostToMedia/);
   assert.match(mainFormCs, /ApplyVlcImageBoostToPlayer/);
   assert.match(mainFormCs, /:d3d11-upscaling=super/);
+  assert.doesNotMatch(mainFormCs, /:video-filter=sharpen/);
+  assert.doesNotMatch(mainFormCs, /:video-filter=postproc/);
+  assert.doesNotMatch(mainFormCs, /:postproc-q/);
   assert.match(mainFormCs, /action == "SET_IMAGE_BOOST"/);
   assert.match(mainFormCs, /_cmbVlcBoost/);
   assert.match(mainFormCs, /handleNativeImageBoost/);
   assert.match(locCs, /\["VlcBoostLabel"\]/);
   assert.match(locCs, /\["VlcBoostUltra2k"\]/);
 
-  // Android & Android TV Media3 Effects
+  // Android & Android TV Media3 Effects (native bypass when off, 2-tex pool, 5-tap CAS, stutter fallback)
   const gradleKts = readFileSync(resolve(rootDir, 'src/android/app/build.gradle.kts'), 'utf8');
   const playerKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
   const bridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
@@ -3773,10 +3853,13 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
 
   assert.match(gradleKts, /androidx\.media3:media3-effect:1\.3\.1/);
   assert.match(playerKt, /fun setImageBoost\(mode: String\)/);
-  assert.match(playerKt, /Presentation\.createForHeight\(1440\)/);
+  assert.doesNotMatch(playerKt, /Presentation\.createForHeight/);
+  assert.match(playerKt, /super\.buildVideoRenderers\(/);
   assert.match(playerKt, /CasSharpenGlEffect/);
   assert.match(playerKt, /CasSharpenShaderProgram/);
-  assert.match(playerKt, /BaseGlShaderProgram/);
+  assert.match(playerKt, /BaseGlShaderProgram\(useHdr, 2\)/);
+  assert.doesNotMatch(playerKt, /exp\(-abs\(/);
+  assert.match(playerKt, /onDroppedVideoFrames/);
   assert.match(playerKt, /setEnableColorTransfers\(/);
   assert.doesNotMatch(playerKt, /\bContrast\(|HslAdjustment/);
   assert.match(playerKt, /player\.setVideoEffects\(effects\)/);
@@ -3824,10 +3907,13 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
   };
 
   let throwTaint = false;
+  let mockGlError = 0;
   let drawCalls = 0;
   let texImageCalls = 0;
+  let mockTotalFrames = 1;
   const uniformsSet = {};
   const mockGl = {
+    NO_ERROR: 0,
     VERTEX_SHADER: 1,
     FRAGMENT_SHADER: 2,
     COMPILE_STATUS: 3,
@@ -3836,7 +3922,6 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     STATIC_DRAW: 6,
     FLOAT: 7,
     TEXTURE_2D: 8,
-    UNPACK_FLIP_Y_WEBGL: 9,
     TEXTURE_WRAP_S: 10,
     TEXTURE_WRAP_T: 11,
     TEXTURE_MIN_FILTER: 12,
@@ -3870,6 +3955,7 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     texParameteri: () => {},
     getUniformLocation: (_p, name) => name,
     getParameter: () => [4096, 4096],
+    getError: () => mockGlError,
     viewport: () => {},
     activeTexture: () => {},
     texImage2D: () => {
@@ -3904,9 +3990,11 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     videoHeight: 720,
     currentTime: 12.5,
     paused: false,
+    ended: false,
     crossOrigin: null,
     style: { display: 'block', filter: '' },
     classList: makeClassList(),
+    getVideoPlaybackQuality: () => ({ totalVideoFrames: mockTotalFrames }),
     setAttribute(k, v) { attrs.set(k, v); },
     removeAttribute(k) { attrs.delete(k); },
     addEventListener: () => {},
@@ -3956,16 +4044,43 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     assert.ok(queueBoost[0].url.startsWith('http://127.0.0.1:5055/proxy?url='), 'VOD com Image Boost ativo deve priorizar proxy local CORS para WebGL');
     assert.equal(queueBoost[0].corsProxied, true);
 
-    // 2. Render WebGL 2K CAS + aspect ratio sincronizado
+    // 2. Render WebGL 2K CAS + aspect ratio sincronizado + caps + texImage2D + skip de frame duplicado
     ctrl.setImageBoost('ultra_2k');
     assert.ok(ctrl.webglUpscaler instanceof WebGlVideoUpscaler);
-    assert.equal(texImageCalls >= 1, true);
+    assert.equal(texImageCalls, 1);
     assert.equal(drawCalls >= 1, true);
     assert.equal(upscaleCanvas.height, 1440);
     assert.equal(upscaleCanvas.width, 2560);
     assert.equal(upscaleCanvas.classList.contains('hidden'), false);
     assert.equal(container.classList.contains('webgl-upscale-active'), true);
     assert.equal(uniformsSet.u_sharpness, IMAGE_BOOST_PRESETS.ultra_2k.webgl.sharpness);
+
+    // Frame duplicado via rAF (mesmo currentTime e totalVideoFrames) deve ser ignorado
+    const drawsBeforeDup = drawCalls;
+    ctrl.webglUpscaler.renderFrame(false);
+    assert.equal(drawCalls, drawsBeforeDup, 'rAF nao deve re-enviar frame sem mudanca de currentTime ou totalVideoFrames');
+
+    // Novo frame (currentTime avancado) deve usar texImage2D
+    mockVideo.currentTime = 12.6;
+    ctrl.webglUpscaler.renderFrame(false);
+    assert.equal(texImageCalls, 2, 'Deve usar texImage2D para novo frame por currentTime');
+
+    // Novo frame (totalVideoFrames avancado, mesmo currentTime) deve renderizar
+    mockTotalFrames = 2;
+    ctrl.webglUpscaler.renderFrame(false);
+    assert.equal(texImageCalls, 3, 'Deve usar texImage2D quando totalVideoFrames avanca');
+
+    // Cap HD+ em 1920x1080 mesmo em viewport 2x
+    ctrl.setImageBoost('hd_plus');
+    assert.equal(upscaleCanvas.width, 1920);
+    assert.equal(upscaleCanvas.height, 1080);
+
+    // Cap Ultra 2K nunca oversampla para 4K (3840x2160)
+    upscaleCanvas.clientHeight = 2160;
+    ctrl.setImageBoost('ultra_2k');
+    assert.equal(upscaleCanvas.width, 2560);
+    assert.equal(upscaleCanvas.height, 1440);
+    upscaleCanvas.clientHeight = 720;
 
     ctrl.setAspectRatio('fill');
     assert.equal(upscaleCanvas.classList.contains('aspect-fill'), true);
@@ -3979,6 +4094,73 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     assert.equal(upscaleCanvas.classList.contains('hidden'), true);
     assert.equal(container.classList.contains('webgl-upscale-active'), false);
     assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+
+    // 3b. Fallback automatico em WEBGL_GL_ERROR (INVALID_OPERATION = 1282)
+    throwTaint = false;
+    ctrl._webglCorsBlocked = false;
+    ctrl._webglHardwareBlocked = false;
+    mockGlError = 1282;
+    ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, false);
+    ctrl.webglUpscaler.renderFrame(true);
+    assert.equal(ctrl._webglCorsBlocked, true, 'WEBGL_GL_ERROR deve bloquear WebGL para o canal atual');
+    assert.equal(ctrl.webglUpscaler.active, false);
+    assert.equal(upscaleCanvas.classList.contains('hidden'), true);
+    assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+    mockGlError = 0;
+
+    // 3c. Watchdog anti-freeze Caso A: video avanca sem canvas renderizar
+    ctrl._webglCorsBlocked = false;
+    mockVideo.readyState = 4;
+    mockVideo.paused = false;
+    mockVideo.ended = false;
+    mockVideo.currentTime = 20.0;
+    ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, false);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(1000), false);
+    mockVideo.currentTime = 21.0; // avanca 1.0s sem renderFrame
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(2000), true, 'Caso A deve detectar canvas congelado');
+    assert.equal(ctrl._webglCorsBlocked, true);
+    assert.equal(ctrl.webglUpscaler.active, false);
+    assert.equal(upscaleCanvas.classList.contains('hidden'), true);
+    assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+
+    // 3d. Watchdog anti-freeze Caso B: decoder com buffer (readyState >= 3) travado >= 2500ms
+    ctrl._webglCorsBlocked = false;
+    mockVideo.currentTime = 30.0;
+    mockTotalFrames = 10;
+    ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, true);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(1000), false);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(2000), false);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(4500), true, 'Caso B deve detectar decoder travado >= 2500ms');
+    assert.equal(ctrl._webglCorsBlocked, true);
+    assert.equal(ctrl.webglUpscaler.active, false);
+    assert.equal(upscaleCanvas.classList.contains('hidden'), true);
+    assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+
+    // 4. Watchdog de performance: reduz escala para 0.75 e depois desativa via WEBGL_TOO_SLOW
+    throwTaint = false;
+    ctrl._webglCorsBlocked = false;
+    ctrl._webglHardwareBlocked = false;
+    const prevPerf = globalThis.performance;
+    let fakeNow = 0;
+    globalThis.performance = { now: () => { fakeNow += 25; return fakeNow; } };
+    try {
+      ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, false);
+      for (let i = 0; i < 12; i++) {
+        mockVideo.currentTime += 0.04;
+        ctrl.webglUpscaler.renderFrame(false);
+      }
+      assert.equal(ctrl.webglUpscaler._resolutionScale, 0.75, 'Watchdog deve reduzir escala apos frames lentos');
+      for (let i = 0; i < 12; i++) {
+        mockVideo.currentTime += 0.04;
+        ctrl.webglUpscaler.renderFrame(false);
+      }
+      assert.equal(ctrl.webglUpscaler._performanceFallback, true, 'Watchdog deve ativar fallback se continuar lento em 0.75');
+      assert.equal(ctrl._webglHardwareBlocked, true);
+      assert.equal(ctrl.webglUpscaler.active, false);
+    } finally {
+      if (prevPerf === undefined) delete globalThis.performance;
+      else globalThis.performance = prevPerf;
+    }
 
     ctrl.stop();
     assert.equal(ctrl.webglUpscaler.active, false);
@@ -4907,6 +5089,438 @@ await test('Reconexão em oscilação desativa lowLatencyMode, trava maxLiveSync
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
   }
+});
+
+console.log('\n--- 37. Testes de Layout Player + EPG sem Barra Início Fixa ---');
+
+await test('Player e EPG sobem sem #category-nav-bar, travam altura no viewport sem corte e mantêm assets Android sincronizados', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js']) {
+    const webFile = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidFile = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidFile, webFile, `Asset Android ${rel} deve estar idêntico a src/web/${rel}`);
+  }
+
+  assert.equal(html.includes('category-nav-bar'), false);
+  assert.equal(css.includes('category-nav-bar'), false);
+  assert.equal(appJs.includes('category-nav-bar'), false);
+
+  // Base vertical-stack: altura travada + overflow hidden + player comprimível + EPG com scroll interno
+  assert.match(css, /\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 115px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-wrapper\s*\{[^}]*max-height:\s*clamp\(/);
+  assert.match(css, /\.player-epg-extended-list\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+
+  // Breakpoints <= 960px, <= 680px, max-height: 540px
+  assert.match(css, /@media \(max-width: 960px\), \(max-height: 540px\) and \(max-width: 1024px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 108px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+  assert.match(css, /@media \(max-width: 680px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 135px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+  assert.match(css, /@media \(max-height: 540px\) and \(max-width: 1024px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 78px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+
+  // Desktop >= 1200px: linha única com player e EPG lado a lado ocupando 100% da altura
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\);[\s\S]*?overflow:\s*hidden;/);
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*grid-row:\s*1;/);
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*grid-row:\s*1;[^}]*height:\s*100%;/);
+});
+
+console.log('\n--- 38. Testes de Notificação de Atualização na Tela (Toast + Centro de Notificações) ---');
+
+await test('Toast de atualização na tela segue padrões acessíveis, adia sobre modais, deduplica e mantém registro no centro de notificações', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // Estrutura HTML acessível e Popover manual
+  assert.match(html, /id="toast-region"[^>]*role="region"/);
+  assert.match(html, /id="toast-live-region"[^>]*aria-live="polite"/);
+  assert.match(html, /id="update-toast"[^>]*popover="manual"/);
+  assert.match(html, /id="btn-toast-close"[^>]*popovertargetaction="hide"/);
+  assert.match(html, /id="btn-toast-update"/);
+  assert.match(html, /id="btn-toast-dismiss"/);
+
+  // CSS moderno com fallback e reduced motion
+  assert.match(css, /\.update-toast:is\(:popover-open,\s*\.is-open\)/);
+  assert.match(css, /transition-behavior:\s*allow-discrete;/);
+  assert.match(css, /@starting-style\s*\{[\s\S]*?\.update-toast:is\(:popover-open,\s*\.is-open\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.update-toast\s*\{[^}]*transform:\s*none\s*!important;/);
+
+  // Sincronização de assets Android
+  for (const rel of ['index.html', 'css/style.css', 'js/localization.js', 'js/app.js']) {
+    const webFile = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidFile = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidFile, webFile, `Asset Android ${rel} deve estar sincronizado com src/web/${rel}`);
+  }
+
+  // Extrai métodos reais do FluiStreamApp para validar o fluxo em runtime
+  const extractMethod = (name) => {
+    const marker = `\n  ${name}(`;
+    const idx = appJs.indexOf(marker);
+    assert.ok(idx >= 0, `Método ${name} não encontrado em app.js`);
+    const start = idx + 1;
+    let parenDepth = 0;
+    let braceStart = -1;
+    for (let i = appJs.indexOf('(', start); i < appJs.length; i++) {
+      if (appJs[i] === '(') parenDepth++;
+      else if (appJs[i] === ')') {
+        parenDepth--;
+        if (parenDepth === 0) {
+          braceStart = appJs.indexOf('{', i + 1);
+          break;
+        }
+      }
+    }
+    assert.ok(braceStart >= 0, `Corpo do método ${name} não encontrado`);
+    let depth = 0;
+    for (let i = braceStart; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave de fechamento não encontrada para ${name}`);
+  };
+
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...cls) => cls.forEach(c => set.add(c)),
+      remove: (...cls) => cls.forEach(c => set.delete(c)),
+      contains: (c) => set.has(c)
+    };
+  };
+
+  let modalOpen = false;
+  const announcements = [];
+  const notifications = [];
+  const triggeredUpdates = [];
+  const fakeLocalStorage = {
+    data: new Map(),
+    getItem: (k) => fakeLocalStorage.data.get(k) ?? null,
+    setItem: (k, v) => fakeLocalStorage.data.set(k, String(v))
+  };
+
+  let popoverOpen = false;
+  const toastEl = {
+    classList: makeClassList(['hidden']),
+    showPopover: () => { popoverOpen = true; },
+    hidePopover: () => { popoverOpen = false; },
+    matches: (sel) => sel === ':popover-open' && popoverOpen,
+    contains: () => false
+  };
+  const loadingEl = { classList: makeClassList(['hidden']) };
+  const liveRegionEl = { textContent: '' };
+  const titleEl = { textContent: '' };
+  const descEl = { textContent: '' };
+  const promptEl = { textContent: '' };
+
+  const mockDoc = {
+    activeElement: null,
+    ariaNotify: (msg) => announcements.push(msg),
+    querySelector: (sel) => (modalOpen && sel.includes('modal-backdrop')) ? {} : null
+  };
+  const mockStorage = {
+    getNotifications: () => notifications,
+    addNotification: (n) => notifications.unshift(n)
+  };
+  const mockI18n = {
+    get: (key, params = {}) => i18n.get(key, params)
+  };
+
+  const ToastTestApp = vm.runInNewContext(`(class ToastTestApp {
+    constructor() {
+      this.activeScreen = 'home';
+      this._activeUpdateToastInfo = null;
+      this._pendingUpdateToastInfo = null;
+      this._dismissedUpdateVersion = null;
+      this._updateToastReturnFocus = null;
+      this._lastNonToastFocus = null;
+      this._updateToastFlushTimer = null;
+      this._hidingUpdateToast = false;
+      this.dom = {
+        updateToast: toastEl,
+        updateToastTitle: titleEl,
+        updateToastDesc: descEl,
+        updateToastPrompt: promptEl,
+        toastLiveRegion: liveRegionEl,
+        profileLoadingScreen: loadingEl
+      };
+    }
+    updateNotificationBadge() {}
+    renderNotifications() {}
+    addAppNotification(type, title, message, meta = null) {
+      storage.addNotification({ type, title, message, meta, read: false });
+    }
+    triggerAppUpdate(info) {
+      triggeredUpdates.push(info);
+    }
+    ${extractMethod('_normalizeUpdateInfo')}
+    ${extractMethod('isUpdateToastVisible')}
+    ${extractMethod('isUpdateToastSuppressed')}
+    ${extractMethod('renderUpdateToastContent')}
+    ${extractMethod('announceUpdateToast')}
+    ${extractMethod('showUpdateToast')}
+    ${extractMethod('dismissUpdateToast')}
+    ${extractMethod('flushPendingUpdateToast')}
+    ${extractMethod('addUpdateNotification')}
+    ${extractMethod('notifyHostUpdateAvailable')}
+  })`, {
+    document: mockDoc,
+    localStorage: fakeLocalStorage,
+    storage: mockStorage,
+    i18n: mockI18n,
+    getCurrentVersion: () => '1.2.0',
+    toastEl,
+    titleEl,
+    descEl,
+    promptEl,
+    liveRegionEl,
+    loadingEl,
+    triggeredUpdates
+  });
+
+  const app = new ToastTestApp();
+
+  // 1. Nova versão descoberta com app livre: adiciona no sino E exibe toast na tela
+  app.addUpdateNotification({
+    latestVersion: 'v1.3.0',
+    currentVersion: '1.2.0',
+    apkDownloadUrl: 'https://example.com/app.apk'
+  });
+  assert.equal(notifications.length, 1);
+  assert.equal(app.isUpdateToastVisible(), true);
+  assert.equal(popoverOpen, true);
+  assert.ok(descEl.textContent.includes('1.3.0'));
+  assert.ok(promptEl.textContent.length > 0);
+  assert.equal(announcements.length, 1);
+
+  // 2. Notificação duplicada da mesma versão mescla metadados sem duplicar sino nem re-anunciar
+  app.notifyHostUpdateAvailable('1.3.0', 'https://example.com/app.zip', 'Notas');
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].meta.downloadUrl, 'https://example.com/app.zip');
+  assert.equal(notifications[0].meta.apkDownloadUrl, 'https://example.com/app.apk');
+  assert.equal(announcements.length, 1);
+
+  // 3. Dispensar ("Lembrar Depois") fecha toast e suprime reexibição automática, mantendo sino
+  app.dismissUpdateToast({ rememberDismissal: true });
+  assert.equal(app.isUpdateToastVisible(), false);
+  assert.equal(popoverOpen, false);
+  assert.equal(notifications.length, 1);
+  app.addUpdateNotification({ latestVersion: '1.3.0', currentVersion: '1.2.0' });
+  assert.equal(app.isUpdateToastVisible(), false);
+
+  // 4. Verificação manual (forceToast: true) reexibe o toast
+  app.addUpdateNotification({ latestVersion: '1.3.0', currentVersion: '1.2.0' }, { showToast: true, forceToast: true });
+  assert.equal(app.isUpdateToastVisible(), true);
+  assert.equal(announcements.length, 2);
+
+  // 5. Quando modal ou tela de loading está aberta, toast é adiado e exibido após fechar
+  app.dismissUpdateToast({ rememberDismissal: false });
+  modalOpen = true;
+  app.addUpdateNotification({ latestVersion: '1.4.0', currentVersion: '1.2.0', downloadUrl: 'https://example.com/14.zip' });
+  assert.equal(notifications.length, 2);
+  assert.equal(app.isUpdateToastVisible(), false);
+  assert.equal(app._pendingUpdateToastInfo?.latestVersion, '1.4.0');
+  modalOpen = false;
+  loadingEl.classList.remove('hidden');
+  app.flushPendingUpdateToast();
+  assert.equal(app.isUpdateToastVisible(), false);
+  loadingEl.classList.add('hidden');
+  app.flushPendingUpdateToast();
+  assert.equal(app.isUpdateToastVisible(), true);
+  assert.ok(descEl.textContent.includes('1.4.0'));
+
+  // 6. Ação "Baixar Agora" fecha o toast, dispara triggerAppUpdate e mantém histórico no sino
+  const pendingInfo = app._activeUpdateToastInfo;
+  app.dismissUpdateToast({ rememberDismissal: true });
+  app.triggerAppUpdate(pendingInfo);
+  assert.equal(app.isUpdateToastVisible(), false);
+  assert.equal(triggeredUpdates.length, 1);
+  assert.equal(triggeredUpdates[0].downloadUrl, 'https://example.com/14.zip');
+  assert.equal(notifications.length, 2);
+});
+
+await test('Toast de atualização é alcançável e navegável pelo controle remoto (TV D-Pad)', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  const extractMethod = (name) => {
+    const marker = `\n  ${name}(`;
+    const idx = appJs.indexOf(marker);
+    assert.ok(idx >= 0, `Método ${name} não encontrado em app.js`);
+    const start = idx + 1;
+    let parenDepth = 0;
+    let braceStart = -1;
+    for (let i = appJs.indexOf('(', start); i < appJs.length; i++) {
+      if (appJs[i] === '(') parenDepth++;
+      else if (appJs[i] === ')') {
+        parenDepth--;
+        if (parenDepth === 0) {
+          braceStart = appJs.indexOf('{', i + 1);
+          break;
+        }
+      }
+    }
+    assert.ok(braceStart >= 0, `Corpo do método ${name} não encontrado`);
+    let depth = 0;
+    for (let i = braceStart; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave de fechamento não encontrada para ${name}`);
+  };
+
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...cls) => cls.forEach(c => set.add(c)),
+      remove: (...cls) => cls.forEach(c => set.delete(c)),
+      contains: (c) => set.has(c)
+    };
+  };
+
+  let mockDoc;
+  const makeEl = (id, rect = { left: 100, top: 100, right: 200, bottom: 140, width: 100, height: 40 }) => {
+    const el = {
+      id,
+      disabled: false,
+      isConnected: true,
+      offsetWidth: rect.width,
+      classList: makeClassList(),
+      focus: () => { mockDoc.activeElement = el; },
+      scrollIntoView: () => {},
+      closest: () => null,
+      matches: () => true,
+      getBoundingClientRect: () => rect,
+      contains: (other) => other === el
+    };
+    return el;
+  };
+
+  const bgBtn = makeEl('bg-card');
+  const btnUpdate = makeEl('btn-toast-update', { left: 900, top: 650, right: 1020, bottom: 690, width: 120, height: 40 });
+  const btnDismiss = makeEl('btn-toast-dismiss', { left: 760, top: 650, right: 890, bottom: 690, width: 130, height: 40 });
+  const btnClose = makeEl('btn-toast-close', { left: 990, top: 580, right: 1020, bottom: 610, width: 30, height: 30 });
+  const toastButtons = new Set([btnUpdate, btnDismiss, btnClose]);
+  const toastEl = {
+    classList: makeClassList(['hidden']),
+    showPopover: () => {},
+    hidePopover: () => {},
+    matches: () => false,
+    contains: (el) => toastButtons.has(el)
+  };
+  const bodyEl = {
+    contains: () => true,
+    querySelectorAll: () => [bgBtn]
+  };
+  let tvMode = true;
+  let ensureFocusCalls = 0;
+
+  mockDoc = {
+    body: bodyEl,
+    activeElement: bgBtn,
+    ariaNotify: () => {},
+    querySelector: () => null,
+    getElementById: (id) => (id === 'main-layout' ? bodyEl : null)
+  };
+
+  const RemoteToastApp = vm.runInNewContext(`(class RemoteToastApp {
+    constructor() {
+      this.activeScreen = 'home';
+      this._activeUpdateToastInfo = null;
+      this._pendingUpdateToastInfo = null;
+      this._dismissedUpdateVersion = null;
+      this._updateToastReturnFocus = null;
+      this._lastNonToastFocus = null;
+      this._hidingUpdateToast = false;
+      this.dom = {
+        updateToast: toastEl,
+        updateToastTitle: { textContent: '' },
+        updateToastDesc: { textContent: '' },
+        updateToastPrompt: { textContent: '' },
+        toastLiveRegion: { textContent: '' },
+        btnToastUpdate: btnUpdate,
+        btnToastDismiss: btnDismiss,
+        btnToastClose: btnClose,
+        seasonsPopup: null,
+        playerToolsMenu: null,
+        profileLoadingScreen: null
+      };
+    }
+    _isTvNavigationMode() { return getTvMode(); }
+    _isTextEntryElement() { return false; }
+    isPlayerFullscreen() { return false; }
+    _ensureScreenFocus() { onEnsureFocus(); }
+    ${extractMethod('_normalizeUpdateInfo')}
+    ${extractMethod('isUpdateToastVisible')}
+    ${extractMethod('isUpdateToastSuppressed')}
+    ${extractMethod('renderUpdateToastContent')}
+    ${extractMethod('announceUpdateToast')}
+    ${extractMethod('showUpdateToast')}
+    ${extractMethod('dismissUpdateToast')}
+    ${extractMethod('moveSpatialFocus')}
+  })`, {
+    document: mockDoc,
+    i18n: { get: (k, p = {}) => i18n.get(k, p) },
+    getCurrentVersion: () => '1.2.0',
+    toastEl,
+    btnUpdate,
+    btnDismiss,
+    btnClose,
+    getTvMode: () => tvMode,
+    onEnsureFocus: () => { ensureFocusCalls++; }
+  });
+
+  const app = new RemoteToastApp();
+
+  // 1. Em modo TV, showUpdateToast move o foco para btn-toast-update e salva bgBtn
+  app.showUpdateToast({ latestVersion: '1.5.0', currentVersion: '1.2.0' });
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  assert.equal(app._updateToastReturnFocus, bgBtn);
+
+  // 2. Navegação D-Pad determinística dentro do toast
+  assert.equal(app.moveSpatialFocus('ArrowLeft', false), true);
+  assert.equal(mockDoc.activeElement, btnDismiss);
+  assert.equal(app.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  assert.equal(app.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(mockDoc.activeElement, btnClose);
+  assert.equal(app.moveSpatialFocus('ArrowDown', false), true);
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  // Sair para cima a partir do botão fechar restaura foco para bgBtn
+  assert.equal(app.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(mockDoc.activeElement, btnClose);
+  assert.equal(app.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(mockDoc.activeElement, bgBtn);
+
+  // 3. Entrada por borda (ArrowDown / ArrowRight sem outro candidato no fundo) entra no toast
+  assert.equal(app.moveSpatialFocus('ArrowDown', false), true);
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  mockDoc.activeElement = bgBtn;
+  assert.equal(app.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(mockDoc.activeElement, btnDismiss);
+
+  // 4. Fechar toast enquanto focado restaura bgBtn
+  app.dismissUpdateToast({ rememberDismissal: true });
+  assert.equal(mockDoc.activeElement, bgBtn);
+
+  // 5. Fallback para _ensureScreenFocus quando não há elemento anterior conectado
+  tvMode = false;
+  app._lastNonToastFocus = null;
+  mockDoc.activeElement = mockDoc.body;
+  app.showUpdateToast({ latestVersion: '1.6.0', currentVersion: '1.2.0' }, { force: true });
+  assert.equal(mockDoc.activeElement, mockDoc.body); // modo desktop não rouba foco
+  mockDoc.activeElement = btnUpdate;
+  app.dismissUpdateToast({ rememberDismissal: true });
+  assert.equal(ensureFocusCalls, 1);
 });
 
 console.log(`\n========================================`);

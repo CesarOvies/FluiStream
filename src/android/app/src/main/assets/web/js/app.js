@@ -74,6 +74,13 @@ class FluiStreamApp {
     this._loadedProfileId = null;
     this._loadedEpgProfileId = null;
     this._preloadActiveProfilePromise = null;
+    this._activeUpdateToastInfo = null;
+    this._pendingUpdateToastInfo = null;
+    this._dismissedUpdateVersion = null;
+    this._updateToastReturnFocus = null;
+    this._lastNonToastFocus = null;
+    this._updateToastFlushTimer = null;
+    this._hidingUpdateToast = false;
 
     this.init();
   }
@@ -198,8 +205,6 @@ class FluiStreamApp {
       splitSidebarTitle: document.getElementById('split-sidebar-title'),
       btnSidebarHome: document.getElementById('btn-sidebar-home'),
       btnSidebarClose: document.getElementById('btn-sidebar-close'),
-      btnToggleSidebarMobile: document.getElementById('btn-toggle-sidebar-mobile'),
-      btnBackCategories: document.getElementById('btn-back-categories'),
       sidebarCategorySearch: document.getElementById('sidebar-category-search'),
       sidebarItemsToolbar: document.getElementById('sidebar-items-toolbar'),
       btnSidebarClearHistory: document.getElementById('btn-sidebar-clear-history'),
@@ -292,6 +297,8 @@ class FluiStreamApp {
       settingsPlayerEngineSelect: document.getElementById('settings-player-engine-select'),
       settingsPlayerEngineNotice: document.getElementById('settings-player-engine-notice'),
       settingsHistoryLimitSelect: document.getElementById('settings-history-limit-select'),
+      settingsAutoRefreshCheck: document.getElementById('settings-auto-refresh'),
+      settingsRefreshIntervalGroup: document.getElementById('settings-refresh-interval-group'),
       settingsRefreshIntervalSelect: document.getElementById('settings-refresh-interval-select'),
       settingsAutoReconnectCheck: document.getElementById('settings-auto-reconnect'),
       settingsAutoReconnectRetriesGroup: document.getElementById('settings-auto-reconnect-retries-group'),
@@ -343,6 +350,15 @@ class FluiStreamApp {
       btnNotifBack: document.getElementById('btn-notif-back'),
       btnNotifClear: document.getElementById('btn-notif-clear'),
       notificationsList: document.getElementById('notifications-list'),
+      toastRegion: document.getElementById('toast-region'),
+      toastLiveRegion: document.getElementById('toast-live-region'),
+      updateToast: document.getElementById('update-toast'),
+      updateToastTitle: document.getElementById('update-toast-title'),
+      updateToastDesc: document.getElementById('update-toast-desc'),
+      updateToastPrompt: document.getElementById('update-toast-prompt'),
+      btnToastUpdate: document.getElementById('btn-toast-update'),
+      btnToastDismiss: document.getElementById('btn-toast-dismiss'),
+      btnToastClose: document.getElementById('btn-toast-close'),
 
       // Multi-Screen
       modalMultiscreen: document.getElementById('modal-multiscreen'),
@@ -411,6 +427,8 @@ class FluiStreamApp {
       inputEditExternalEpg: document.getElementById('input-edit-external-epg'),
       selectEditStreamMode: document.getElementById('select-edit-stream-mode'),
       selectEditPlayerEngine: document.getElementById('select-edit-player-engine'),
+      chkEditAutoRefresh: document.getElementById('chk-edit-auto-refresh'),
+      editRefreshIntervalGroup: document.getElementById('edit-refresh-interval-group'),
       selectEditRefreshInterval: document.getElementById('select-edit-refresh-interval'),
       editPlayerEngineNotice: document.getElementById('edit-player-engine-notice'),
       editProfileAdvancedDetails: document.getElementById('edit-profile-advanced-details'),
@@ -755,6 +773,10 @@ class FluiStreamApp {
       this.closeModal(openModals[openModals.length - 1]);
       return 'handled';
     }
+    if (this.isUpdateToastVisible?.() && activeEl && this.dom?.updateToast?.contains?.(activeEl)) {
+      this.dismissUpdateToast({ rememberDismissal: true });
+      return 'handled';
+    }
     if (this.isPlayerFullscreen()) {
       this.player?.toggleFullscreen();
       return 'handled';
@@ -774,6 +796,10 @@ class FluiStreamApp {
         return 'handled';
       }
       this.navigateToScreen('home');
+      return 'handled';
+    }
+    if (this.isUpdateToastVisible?.()) {
+      this.dismissUpdateToast({ rememberDismissal: true });
       return 'handled';
     }
     return 'root';
@@ -849,9 +875,6 @@ class FluiStreamApp {
     const isOpen = Boolean(open);
     this.dom.splitSidebar?.classList.toggle('open-mobile', isOpen);
     this.dom.sidebarBackdrop?.classList.toggle('hidden', !isOpen);
-    if (this.dom.btnToggleSidebarMobile) {
-      this.dom.btnToggleSidebarMobile.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    }
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('mobile-drawer-open', isOpen);
     }
@@ -935,12 +958,13 @@ class FluiStreamApp {
     }
     if (this.dom.tileAutomationSub) {
       const intervalHrs = cfg.autoRefreshIntervalHours || 24;
+      const refreshText = cfg.autoRefresh ? `${intervalHrs}h` : 'Off';
       const reconnectEnabled = cfg.autoReconnect !== false;
       const maxRetries = Number(cfg.autoReconnectMaxRetries ?? 0);
       const reconnectText = reconnectEnabled
         ? (maxRetries === 0 ? '∞' : `${maxRetries}x`)
         : 'Off';
-      this.dom.tileAutomationSub.textContent = `${intervalHrs}h • ${i18n.get('autoPlayNextLabel')} • Retry: ${reconnectText}`;
+      this.dom.tileAutomationSub.textContent = `${refreshText} • ${i18n.get('autoPlayNextLabel')} • Retry: ${reconnectText}`;
     }
     if (this.dom.tileDeviceModeSub) {
       const mode = cfg.deviceMode || 'auto';
@@ -1107,6 +1131,9 @@ class FluiStreamApp {
       if (this.activeScreen === 'browse') this.renderBrowseView();
       if (this.activeScreen === 'epg') this.renderEpgSubscreen();
       if (this.activeScreen === 'notifications') this.renderNotifications();
+      if (this.isUpdateToastVisible() && this._activeUpdateToastInfo) {
+        this.renderUpdateToastContent(this._activeUpdateToastInfo);
+      }
       if (this.activeSeries && !this.dom.modalSeries?.classList.contains('hidden')) {
         this.openSeriesDetailModal(this.activeSeries);
       } else if (this.activeMovie && !this.dom.modalSeries?.classList.contains('hidden')) {
@@ -1201,9 +1228,6 @@ class FluiStreamApp {
     }
 
     // Split-Pane Sidebar & Browser
-    if (this.dom.btnBackCategories) {
-      this.dom.btnBackCategories.addEventListener('click', () => this.goHome());
-    }
     if (this.dom.btnSidebarHome) {
       this.dom.btnSidebarHome.addEventListener('click', () => {
         this.setMobileSidebarOpen(false);
@@ -1212,12 +1236,6 @@ class FluiStreamApp {
         } else {
           this.goHome();
         }
-      });
-    }
-    if (this.dom.btnToggleSidebarMobile) {
-      this.dom.btnToggleSidebarMobile.addEventListener('click', () => {
-        const isOpen = Boolean(this.dom.splitSidebar?.classList.contains('open-mobile'));
-        this.setMobileSidebarOpen(!isOpen);
       });
     }
     if (this.dom.sidebarBackdrop) {
@@ -1737,6 +1755,9 @@ class FluiStreamApp {
         if (this.dom.settingsHistoryLimitSelect) {
           cfg.historyLimit = parseInt(this.dom.settingsHistoryLimitSelect.value, 10) || 30;
         }
+        if (this.dom.settingsAutoRefreshCheck) {
+          cfg.autoRefresh = Boolean(this.dom.settingsAutoRefreshCheck.checked);
+        }
         if (this.dom.settingsRefreshIntervalSelect) {
           cfg.autoRefreshIntervalHours = parseInt(this.dom.settingsRefreshIntervalSelect.value, 10) || 24;
         }
@@ -1851,6 +1872,36 @@ class FluiStreamApp {
         this.renderNotifications();
       });
     }
+    if (this.dom.btnToastUpdate) {
+      this.dom.btnToastUpdate.addEventListener('click', () => {
+        const info = this._activeUpdateToastInfo || this._pendingUpdateToastInfo;
+        this.dismissUpdateToast({ rememberDismissal: true });
+        if (info) this.triggerAppUpdate(info);
+      });
+    }
+    if (this.dom.btnToastDismiss) {
+      this.dom.btnToastDismiss.addEventListener('click', () => {
+        this.dismissUpdateToast({ rememberDismissal: true });
+      });
+    }
+    if (this.dom.btnToastClose) {
+      this.dom.btnToastClose.addEventListener('click', () => {
+        this.dismissUpdateToast({ rememberDismissal: true });
+      });
+    }
+    if (this.dom.updateToast) {
+      this.dom.updateToast.addEventListener('toggle', (e) => {
+        if (e.newState === 'closed' && !this._hidingUpdateToast) {
+          this.dismissUpdateToast({ rememberDismissal: true });
+        }
+      });
+    }
+    document.addEventListener('focusin', (e) => {
+      const target = e.target;
+      if (target && !this.dom.updateToast?.contains(target)) {
+        this._lastNonToastFocus = target;
+      }
+    });
 
     // Multi-Screen
     if (this.dom.btnCloseMultiscreen) this.dom.btnCloseMultiscreen.addEventListener('click', () => this.closeModal(this.dom.modalMultiscreen));
@@ -2306,6 +2357,11 @@ class FluiStreamApp {
         this.closePlayerToolsMenu(true);
         return;
       }
+      if (this.isUpdateToastVisible?.()) {
+        e.preventDefault();
+        this.dismissUpdateToast({ rememberDismissal: true });
+        return;
+      }
       this.player?.notifyDesktopHost?.('EXIT_FULLSCREEN');
     }
 
@@ -2394,6 +2450,52 @@ class FluiStreamApp {
     const isScopedOverlay = Boolean(isModalOpen || toolsMenuOpen);
     if (!scopeRoot) return false;
 
+    const toastVisible = !isScopedOverlay && Boolean(this.isUpdateToastVisible?.());
+    const toastEl = toastVisible ? this.dom?.updateToast : null;
+    const activeBeforeNav = typeof document !== 'undefined' ? document.activeElement : null;
+    if (toastEl && activeBeforeNav && toastEl.contains?.(activeBeforeNav)) {
+      const btnUpdate = this.dom?.btnToastUpdate;
+      const btnDismiss = this.dom?.btnToastDismiss;
+      const btnClose = this.dom?.btnToastClose;
+      const focusToastBtn = (btn) => {
+        if (btn && !btn.disabled && typeof btn.focus === 'function') {
+          btn.focus({ preventScroll: true });
+          return true;
+        }
+        return false;
+      };
+      if (direction === 'ArrowLeft') {
+        if (activeBeforeNav === btnUpdate || activeBeforeNav === btnClose) {
+          focusToastBtn(btnDismiss || btnUpdate);
+        }
+        return true;
+      }
+      if (direction === 'ArrowRight') {
+        if (activeBeforeNav === btnDismiss || activeBeforeNav === btnClose) {
+          focusToastBtn(btnUpdate || btnDismiss);
+        }
+        return true;
+      }
+      if (direction === 'ArrowDown') {
+        if (activeBeforeNav === btnClose) {
+          focusToastBtn(btnUpdate || btnDismiss);
+        }
+        return true;
+      }
+      if (direction === 'ArrowUp') {
+        if (activeBeforeNav !== btnClose && focusToastBtn(btnClose)) {
+          return true;
+        }
+        const returnEl = this._updateToastReturnFocus;
+        if (returnEl && returnEl.isConnected !== false && !toastEl.contains?.(returnEl) && typeof returnEl.focus === 'function' && (returnEl.offsetWidth === undefined || returnEl.offsetWidth > 0)) {
+          returnEl.focus({ preventScroll: false });
+          return true;
+        }
+        this._ensureScreenFocus?.(this.activeScreen);
+        return true;
+      }
+    }
+
     const selector = [
       '.header-actions button',
       '#btn-brand-home',
@@ -2409,9 +2511,6 @@ class FluiStreamApp {
       '.sidebar-cat-btn',
       '.sidebar-item-row',
       '.split-sidebar-header button',
-      '.category-nav-bar button',
-      '.category-nav-bar input',
-      '.category-nav-bar select',
       '#btn-player-tools',
       '#player-tools-menu button',
       '#player-tools-menu select',
@@ -2435,6 +2534,7 @@ class FluiStreamApp {
       '.multiscreen-slot-empty',
       '.multiscreen-slot-actions button',
       '.btn-notif-update',
+      '.update-toast button',
       '.import-tab-btn',
       '.master-search-row',
       '.modal-header button',
@@ -2634,6 +2734,18 @@ class FluiStreamApp {
       best.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       this.maybeAutoLoadMoreForElement?.(best);
       return true;
+    }
+    if (toastEl && (direction === 'ArrowDown' || direction === 'ArrowRight')) {
+      const entryBtn = direction === 'ArrowRight'
+        ? (this.dom?.btnToastDismiss || this.dom?.btnToastUpdate || this.dom?.btnToastClose)
+        : (this.dom?.btnToastUpdate || this.dom?.btnToastDismiss || this.dom?.btnToastClose);
+      if (entryBtn && !entryBtn.disabled && typeof entryBtn.focus === 'function') {
+        if (current && current !== document.body && !toastEl.contains?.(current)) {
+          this._updateToastReturnFocus = current;
+        }
+        entryBtn.focus({ preventScroll: true });
+        return true;
+      }
     }
     return false;
   }
@@ -3423,6 +3535,20 @@ class FluiStreamApp {
       }
       this.dom.settingsHistoryLimitSelect.value = limitStr;
     }
+    if (this.dom.settingsAutoRefreshCheck) {
+      this.dom.settingsAutoRefreshCheck.checked = Boolean(cfg.autoRefresh);
+      const syncRefreshDisabled = () => {
+        const isChecked = Boolean(this.dom.settingsAutoRefreshCheck.checked);
+        if (this.dom.settingsRefreshIntervalSelect) {
+          this.dom.settingsRefreshIntervalSelect.disabled = !isChecked;
+        }
+        if (this.dom.settingsRefreshIntervalGroup) {
+          this.dom.settingsRefreshIntervalGroup.classList.toggle('is-disabled', !isChecked);
+        }
+      };
+      this.dom.settingsAutoRefreshCheck.onchange = syncRefreshDisabled;
+      syncRefreshDisabled();
+    }
     if (this.dom.settingsRefreshIntervalSelect) {
       const intervalStr = String(cfg.autoRefreshIntervalHours || 24);
       if (![...this.dom.settingsRefreshIntervalSelect.options].some(o => o.value === intervalStr)) {
@@ -3582,9 +3708,9 @@ class FluiStreamApp {
         <input type="checkbox" id="sub-auto-refresh" ${cfg.autoRefresh ? 'checked' : ''} />
         <span>${this.escapeHtml(i18n.get('autoRefreshLabel'))}</span>
       </label>
-      <div class="form-group">
+      <div class="form-group ${cfg.autoRefresh ? '' : 'is-disabled'}" id="sub-auto-refresh-interval-group">
         <label for="sub-auto-refresh-interval">${this.escapeHtml(i18n.get('autoRefreshIntervalLabel'))}</label>
-        <select id="sub-auto-refresh-interval" name="autoRefreshIntervalHours" class="form-control" aria-describedby="sub-auto-refresh-help">
+        <select id="sub-auto-refresh-interval" name="autoRefreshIntervalHours" class="form-control" aria-describedby="sub-auto-refresh-help" ${cfg.autoRefresh ? '' : 'disabled'}>
           ${[1, 3, 6, 12, 24, 48, 72, 168].map(h => `<option value="${h}" ${interval === h ? 'selected' : ''}>${h}h</option>`).join('')}
         </select>
         <p class="help-text" id="sub-auto-refresh-help">${this.escapeHtml(i18n.get('autoRefreshIntervalHelp'))}</p>
@@ -3608,6 +3734,16 @@ class FluiStreamApp {
         <p class="help-text" id="sub-auto-reconnect-retries-help">${this.escapeHtml(i18n.get('autoReconnectMaxRetriesHelp'))}</p>
       </div>
     `;
+    const subAutoRefreshCheck = document.getElementById('sub-auto-refresh');
+    const subRefreshIntervalSelect = document.getElementById('sub-auto-refresh-interval');
+    const subRefreshIntervalGroup = document.getElementById('sub-auto-refresh-interval-group');
+    if (subAutoRefreshCheck && subRefreshIntervalSelect) {
+      subAutoRefreshCheck.addEventListener('change', () => {
+        const enabled = Boolean(subAutoRefreshCheck.checked);
+        subRefreshIntervalSelect.disabled = !enabled;
+        subRefreshIntervalGroup?.classList.toggle('is-disabled', !enabled);
+      });
+    }
     const subReconnectCheck = document.getElementById('sub-auto-reconnect');
     const subRetriesSelect = document.getElementById('sub-auto-reconnect-retries');
     const subRetriesGroup = document.getElementById('sub-auto-reconnect-retries-group');
@@ -4576,27 +4712,225 @@ class FluiStreamApp {
     if (this.activeScreen === 'notifications') this.renderNotifications();
   }
 
-  addUpdateNotification(info) {
+  _normalizeUpdateInfo(info, existing = null) {
+    if (!info && !existing) return null;
+    const rawVer = info?.latestVersion || info?.updateVersion || existing?.latestVersion || existing?.updateVersion || '';
+    const ver = String(rawVer).trim().replace(/^[vV]/, '');
+    if (!ver) return null;
+    const currentVersion = String(
+      info?.currentVersion || existing?.currentVersion || getCurrentVersion()
+    ).trim().replace(/^[vV]/, '');
+    return {
+      latestVersion: ver,
+      updateVersion: ver,
+      currentVersion,
+      downloadUrl: info?.downloadUrl || existing?.downloadUrl || null,
+      macDmgDownloadUrl: info?.macDmgDownloadUrl || existing?.macDmgDownloadUrl || null,
+      macDmgAssetName: info?.macDmgAssetName || existing?.macDmgAssetName || '',
+      apkDownloadUrl: info?.apkDownloadUrl || existing?.apkDownloadUrl || null,
+      apkAssetName: info?.apkAssetName || existing?.apkAssetName || '',
+      sha256SumsUrl: info?.sha256SumsUrl || existing?.sha256SumsUrl || '',
+      releaseUrl: info?.releaseUrl || existing?.releaseUrl || 'https://github.com/CesarOvies/FluiStream/releases/latest',
+      releaseNotes: info?.releaseNotes || existing?.releaseNotes || ''
+    };
+  }
+
+  isUpdateToastVisible() {
+    const toast = this.dom?.updateToast;
+    if (!toast || toast.classList.contains('hidden')) return false;
+    if (toast.classList.contains('is-open')) return true;
+    if (typeof toast.matches === 'function') {
+      try { return toast.matches(':popover-open'); } catch { return false; }
+    }
+    return false;
+  }
+
+  isUpdateToastSuppressed() {
+    if (typeof document !== 'undefined') {
+      if (document.querySelector('.modal-backdrop:not(.hidden), .seasons-popup-backdrop:not(.hidden)')) {
+        return true;
+      }
+    }
+    if (this.dom?.profileLoadingScreen && !this.dom.profileLoadingScreen.classList.contains('hidden')) {
+      return true;
+    }
+    return false;
+  }
+
+  renderUpdateToastContent(info) {
+    if (!info) return;
+    if (this.dom?.updateToastTitle) {
+      this.dom.updateToastTitle.textContent = i18n.get('updateNotificationTitle');
+    }
+    if (this.dom?.updateToastDesc) {
+      this.dom.updateToastDesc.textContent = i18n.get('updateNotificationBody', {
+        latest: info.latestVersion,
+        current: info.currentVersion || getCurrentVersion()
+      });
+    }
+    if (this.dom?.updateToastPrompt) {
+      this.dom.updateToastPrompt.textContent = i18n.get('updateToastPrompt');
+    }
+  }
+
+  announceUpdateToast(info) {
+    if (!info) return;
+    const title = i18n.get('updateNotificationTitle');
+    const desc = i18n.get('updateNotificationBody', {
+      latest: info.latestVersion,
+      current: info.currentVersion || getCurrentVersion()
+    });
+    const prompt = i18n.get('updateToastPrompt');
+    const actionsAvailable = i18n.get('updateToastActionsAvailable');
+    const announcement = `${title}. ${desc} ${prompt} ${actionsAvailable}`;
+
+    if (typeof document !== 'undefined' && typeof document.ariaNotify === 'function') {
+      try {
+        document.ariaNotify(announcement);
+        return;
+      } catch { /* fallback to live region */ }
+    }
+
+    const liveRegion = this.dom?.toastLiveRegion;
+    if (!liveRegion) return;
+    liveRegion.textContent = '';
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (this.dom?.toastLiveRegion) {
+          this.dom.toastLiveRegion.textContent = announcement;
+        }
+      });
+    } else {
+      liveRegion.textContent = announcement;
+    }
+  }
+
+  showUpdateToast(info, { force = false } = {}) {
+    const existing = this._activeUpdateToastInfo || this._pendingUpdateToastInfo;
+    const normalized = this._normalizeUpdateInfo(info, existing);
+    if (!normalized) return;
+
+    if (!force && this._dismissedUpdateVersion === normalized.latestVersion) return;
+    if (force) {
+      this._dismissedUpdateVersion = null;
+    }
+
+    if (this.isUpdateToastVisible() && this._activeUpdateToastInfo?.latestVersion === normalized.latestVersion) {
+      this._activeUpdateToastInfo = normalized;
+      this.renderUpdateToastContent(normalized);
+      return;
+    }
+
+    const toast = this.dom?.updateToast;
+    if (!toast || this.isUpdateToastSuppressed()) {
+      this._pendingUpdateToastInfo = normalized;
+      return;
+    }
+
+    this._pendingUpdateToastInfo = null;
+    this._activeUpdateToastInfo = normalized;
+    this.renderUpdateToastContent(normalized);
+
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    this._updateToastReturnFocus = (activeEl && activeEl !== document.body && !toast.contains?.(activeEl))
+      ? activeEl
+      : this._lastNonToastFocus;
+
+    toast.classList.remove('hidden');
+    toast.classList.add('is-open');
+    if (typeof toast.showPopover === 'function') {
+      try { toast.showPopover(); } catch { /* already open or unsupported */ }
+    }
+    this.announceUpdateToast(normalized);
+
+    if (this._isTvNavigationMode?.() && !this.isPlayerFullscreen?.()) {
+      const primaryBtn = this.dom?.btnToastUpdate || this.dom?.btnToastDismiss || this.dom?.btnToastClose;
+      if (primaryBtn && !primaryBtn.disabled && typeof primaryBtn.focus === 'function') {
+        primaryBtn.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  dismissUpdateToast({ rememberDismissal = true, preservePending = false } = {}) {
+    const toast = this.dom?.updateToast;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const hadFocus = Boolean(toast && activeEl && toast.contains?.(activeEl));
+    const currentInfo = this._activeUpdateToastInfo || this._pendingUpdateToastInfo;
+
+    if (rememberDismissal && currentInfo?.latestVersion) {
+      this._dismissedUpdateVersion = currentInfo.latestVersion;
+    }
+
+    if (preservePending && this._activeUpdateToastInfo) {
+      this._pendingUpdateToastInfo = this._activeUpdateToastInfo;
+    } else if (!preservePending) {
+      this._pendingUpdateToastInfo = null;
+    }
+    this._activeUpdateToastInfo = null;
+
+    this._hidingUpdateToast = true;
+    try {
+      if (toast && typeof toast.hidePopover === 'function') {
+        try { toast.hidePopover(); } catch { /* not open or unsupported */ }
+      }
+      toast?.classList.remove('is-open');
+      toast?.classList.add('hidden');
+    } finally {
+      this._hidingUpdateToast = false;
+    }
+
+    if (hadFocus && !preservePending) {
+      const returnEl = this._updateToastReturnFocus;
+      if (returnEl && returnEl.isConnected !== false && typeof returnEl.focus === 'function' && (returnEl.offsetWidth === undefined || returnEl.offsetWidth > 0)) {
+        returnEl.focus();
+      } else {
+        this._ensureScreenFocus?.(this.activeScreen);
+      }
+    }
+  }
+
+  flushPendingUpdateToast() {
+    if (!this._pendingUpdateToastInfo || this.isUpdateToastSuppressed()) return;
+    const next = this._pendingUpdateToastInfo;
+    this._pendingUpdateToastInfo = null;
+    this.showUpdateToast(next);
+  }
+
+  scheduleFlushPendingUpdateToast() {
+    if (this._updateToastFlushTimer) {
+      clearTimeout(this._updateToastFlushTimer);
+      this._updateToastFlushTimer = null;
+    }
+    this._updateToastFlushTimer = setTimeout(() => {
+      this._updateToastFlushTimer = null;
+      this.flushPendingUpdateToast();
+    }, 60);
+  }
+
+  addUpdateNotification(info, { showToast = true, forceToast = false } = {}) {
     if (!info || !info.latestVersion) return;
     const ver = String(info.latestVersion).replace(/^[vV]/, '');
     const list = storage.getNotifications();
     const existingIdx = list.findIndex(n => n.meta?.kind === 'app_update' && n.meta?.updateVersion === ver);
+    const currentVersion = info.currentVersion || getCurrentVersion();
     const body = i18n.get('updateNotificationBody', {
       latest: ver,
-      current: info.currentVersion || getCurrentVersion()
+      current: currentVersion
     });
 
+    const existingMeta = existingIdx >= 0 ? list[existingIdx].meta : null;
+    const normalized = this._normalizeUpdateInfo({ ...info, latestVersion: ver, currentVersion }, existingMeta);
     const meta = {
       kind: 'app_update',
       updateVersion: ver,
-      downloadUrl: info.downloadUrl || null,
-      macDmgDownloadUrl: info.macDmgDownloadUrl || null,
-      macDmgAssetName: info.macDmgAssetName || '',
-      apkDownloadUrl: info.apkDownloadUrl || null,
-      apkAssetName: info.apkAssetName || '',
-      sha256SumsUrl: info.sha256SumsUrl || '',
-      releaseUrl: info.releaseUrl || 'https://github.com/CesarOvies/FluiStream/releases/latest',
-      releaseNotes: info.releaseNotes || ''
+      downloadUrl: normalized.downloadUrl,
+      macDmgDownloadUrl: normalized.macDmgDownloadUrl,
+      macDmgAssetName: normalized.macDmgAssetName,
+      apkDownloadUrl: normalized.apkDownloadUrl,
+      apkAssetName: normalized.apkAssetName,
+      sha256SumsUrl: normalized.sha256SumsUrl,
+      releaseUrl: normalized.releaseUrl,
+      releaseNotes: normalized.releaseNotes
     };
 
     if (existingIdx >= 0) {
@@ -4606,10 +4940,13 @@ class FluiStreamApp {
       try { localStorage.setItem('fluistream_notifications', JSON.stringify(list)); } catch {}
       this.updateNotificationBadge();
       if (this.activeScreen === 'notifications') this.renderNotifications();
-      return;
+    } else {
+      this.addAppNotification('info', i18n.get('notifUpdateTitle'), body, meta);
     }
 
-    this.addAppNotification('info', i18n.get('notifUpdateTitle'), body, meta);
+    if (showToast) {
+      this.showUpdateToast(normalized, { force: forceToast });
+    }
   }
 
   notifyHostUpdateAvailable(latestVersion, downloadUrl, releaseNotes = '') {
@@ -4918,6 +5255,9 @@ class FluiStreamApp {
 
   openModal(modal) {
     if (!modal) return;
+    if (this.isUpdateToastVisible?.()) {
+      this.dismissUpdateToast?.({ rememberDismissal: false, preservePending: true });
+    }
     if (!document.querySelector('.modal-backdrop:not(.hidden)')) {
       this.lastFocusedElement = document.activeElement;
     }
@@ -4972,6 +5312,7 @@ class FluiStreamApp {
       if (this.lastFocusedElement && typeof this.lastFocusedElement.focus === 'function') {
         this.lastFocusedElement.focus();
       }
+      this.scheduleFlushPendingUpdateToast?.();
     }
 
     this.updateNativeOverlayVisibility();
@@ -5310,7 +5651,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       streamMode: profileMeta?.streamMode || this.dom.streamModeSelect?.value || 'auto',
       playerEngine: profileMeta?.playerEngine || this.dom.playerEngineSelect?.value || (isDesktop ? 'vlc' : 'hls'),
       corsProxy: profileMeta?.corsProxy || cfg.corsProxy || '',
-      autoRefresh: profileMeta?.autoRefresh ?? false,
+      autoRefresh: profileMeta?.autoRefresh ?? cfg.autoRefresh ?? false,
       autoRefreshIntervalHours: profileMeta?.autoRefreshIntervalHours ?? cfg.autoRefreshIntervalHours ?? 24,
       epgUrl: externalEpgUrl || profileMeta?.epgUrl || parsed.epgUrl || null,
       externalEpgUrl: externalEpgUrl || parsed.epgUrl,
@@ -5670,6 +6011,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       this.dom.profileLoadingProgressBar.style.width = '0%';
     }
     this.setBackgroundInert(false);
+    this.scheduleFlushPendingUpdateToast();
   }
 
   async switchProfile(profileId) {
@@ -5849,6 +6191,22 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       const effectiveEngine = this._syncPlayerEngineSelect(this.dom.selectEditPlayerEngine, prof.playerEngine || 'hls');
       this.updatePlayerEngineNotice(effectiveEngine, this.dom.editPlayerEngineNotice);
     }
+    if (this.dom.chkEditAutoRefresh) {
+      this.dom.chkEditAutoRefresh.checked = prof.autoRefresh !== undefined
+        ? Boolean(prof.autoRefresh)
+        : Boolean(storage.getSettings().autoRefresh);
+      const syncEditRefreshDisabled = () => {
+        const isChecked = Boolean(this.dom.chkEditAutoRefresh.checked);
+        if (this.dom.selectEditRefreshInterval) {
+          this.dom.selectEditRefreshInterval.disabled = !isChecked;
+        }
+        if (this.dom.editRefreshIntervalGroup) {
+          this.dom.editRefreshIntervalGroup.classList.toggle('is-disabled', !isChecked);
+        }
+      };
+      this.dom.chkEditAutoRefresh.onchange = syncEditRefreshDisabled;
+      syncEditRefreshDisabled();
+    }
     if (this.dom.selectEditRefreshInterval) {
       const intervalStr = String(prof.autoRefreshIntervalHours || storage.getSettings().autoRefreshIntervalHours || 24);
       if (![...this.dom.selectEditRefreshInterval.options].some(o => o.value === intervalStr)) {
@@ -5879,6 +6237,9 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     prof.playerEngine = this.dom.selectEditPlayerEngine?.value || 'hls';
     if (prof.playerEngine === 'hls') {
       this.ensureLocalProxyStarted();
+    }
+    if (this.dom.chkEditAutoRefresh) {
+      prof.autoRefresh = Boolean(this.dom.chkEditAutoRefresh.checked);
     }
     if (this.dom.selectEditRefreshInterval) {
       prof.autoRefreshIntervalHours = parseInt(this.dom.selectEditRefreshInterval.value, 10) || 24;
@@ -6584,7 +6945,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
   closePlayerAndReset() {
     this.stopPlayback();
     const fallbackTarget = this.dom.sidebarCategoryList?.querySelector('.sidebar-item-row, .sidebar-cat-btn')
-      || this.dom.btnBackCategories;
+      || this.dom.btnSidebarHome;
     setTimeout(() => fallbackTarget?.focus(), 20);
   }
 
@@ -6948,7 +7309,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     if (hasUpdate) {
       const notifTitle = i18n.get('updateNotificationTitle');
       const notifBody = i18n.get('updateNotificationBody', { latest: info.latestVersion, current: info.currentVersion });
-      this.addUpdateNotification(info);
+      this.addUpdateNotification(info, { showToast: true, forceToast: isManual });
 
       if (window.androidBridge?.notifyUpdateAvailable && info.apkDownloadUrl) {
         try {
@@ -6964,7 +7325,10 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
           <span>${this.escapeHtml(notifBody)}</span>
           <button type="button" class="btn-amber" id="btn-inline-settings-update" style="margin-left:0.5rem; font-size:0.74rem; padding:0.25rem 0.6rem;">${this.escapeHtml(i18n.get('btnUpdateNow'))}</button>
         `;
-        document.getElementById('btn-inline-settings-update')?.addEventListener('click', () => this.triggerAppUpdate(info));
+        document.getElementById('btn-inline-settings-update')?.addEventListener('click', () => {
+          this.dismissUpdateToast({ rememberDismissal: true });
+          this.triggerAppUpdate(info);
+        });
       }
     } else if (isManual && this.dom.settingsUpdateStatus) {
       this.dom.settingsUpdateStatus.textContent = i18n.get('updateUpToDate');

@@ -669,10 +669,10 @@ class MainActivity : AppCompatActivity() {
                 if (closeBtn) closeBtn.click();
                 return 'handled';
               }
-              const backCatBtn = document.getElementById('btn-back-categories');
-              const catNavBar = document.getElementById('category-nav-bar');
-              if (backCatBtn && catNavBar && !catNavBar.classList.contains('hidden')) {
-                backCatBtn.click();
+              const mainContentView = document.getElementById('main-content-view');
+              const sidebarHomeBtn = document.getElementById('btn-sidebar-home');
+              if (sidebarHomeBtn && mainContentView && !mainContentView.classList.contains('hidden')) {
+                sidebarHomeBtn.click();
                 return 'handled';
               }
               return 'root';

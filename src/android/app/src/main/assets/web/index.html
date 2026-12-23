@@ -85,28 +85,6 @@
   <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js"></script>
 </head>
 <body>
-  <svg id="flui-svg-shader-defs" aria-hidden="true" style="position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none;">
-    <defs>
-      <filter id="flui-boost-hd-plus" color-interpolation-filters="sRGB">
-        <feConvolveMatrix order="3" kernelMatrix="0 -0.45 0 -0.45 2.8 -0.45 0 -0.45 0" preserveAlpha="true" />
-        <feComponentTransfer>
-          <feFuncR type="gamma" amplitude="1.02" exponent="0.98" offset="-0.004" />
-          <feFuncG type="gamma" amplitude="1.02" exponent="0.98" offset="-0.004" />
-          <feFuncB type="gamma" amplitude="1.02" exponent="0.98" offset="-0.004" />
-        </feComponentTransfer>
-        <feColorMatrix type="saturate" values="1.08" />
-      </filter>
-      <filter id="flui-boost-ultra-2k" color-interpolation-filters="sRGB">
-        <feConvolveMatrix order="3" kernelMatrix="-0.18 -0.42 -0.18 -0.42 3.40 -0.42 -0.18 -0.42 -0.18" preserveAlpha="true" />
-        <feComponentTransfer>
-          <feFuncR type="gamma" amplitude="1.04" exponent="0.95" offset="-0.012" />
-          <feFuncG type="gamma" amplitude="1.04" exponent="0.95" offset="-0.012" />
-          <feFuncB type="gamma" amplitude="1.04" exponent="0.95" offset="-0.012" />
-        </feComponentTransfer>
-        <feColorMatrix type="saturate" values="1.14" />
-      </filter>
-    </defs>
-  </svg>
 
   <!-- Barra Superior de Navegação -->
   <header class="app-header" id="app-header">
@@ -299,18 +277,6 @@
 
         <!-- Painel Direito: Player + EPG Extendido Maximizado (apenas Ao Vivo) -->
         <div class="split-main-pane">
-          <!-- Barra de Navegação / Voltar -->
-          <section class="category-nav-bar" id="category-nav-bar">
-            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              <button class="btn-icon" id="btn-toggle-sidebar-mobile" title="Categorias" aria-controls="split-sidebar" aria-expanded="false">☰</button>
-              <button class="btn-secondary btn-back-categories" id="btn-back-categories">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-                <span data-i18n="navHome">Início</span>
-              </button>
-            </div>
-            <span class="category-current-badge" id="category-current-title">ALL</span>
-          </section>
-
           <!-- Seção do Player de Vídeo (#player-wrapper preservado!) -->
           <section class="player-section" id="player-section">
             <div class="player-wrapper" id="player-wrapper">
@@ -822,6 +788,13 @@
         </div>
 
         <div class="form-group">
+          <label class="checkbox-label" for="settings-auto-refresh">
+            <input type="checkbox" switch id="settings-auto-refresh" name="autoRefresh" />
+            <span data-i18n="autoRefreshLabel">Atualizar lista e EPG ao iniciar</span>
+          </label>
+        </div>
+
+        <div class="form-group" id="settings-refresh-interval-group">
           <label for="settings-refresh-interval-select" data-i18n="autoRefreshIntervalLabel">Intervalo de Atualização Automática dos Canais (por perfil)</label>
           <select id="settings-refresh-interval-select" name="autoRefreshIntervalHours" class="form-control" aria-describedby="settings-refresh-interval-help">
             <option value="1">1h</option>
@@ -1074,6 +1047,13 @@
         </div>
 
         <div class="form-group">
+          <label class="checkbox-label" for="chk-edit-auto-refresh">
+            <input type="checkbox" switch id="chk-edit-auto-refresh" name="editAutoRefresh" />
+            <span data-i18n="autoRefreshLabel">Atualizar lista e EPG ao iniciar</span>
+          </label>
+        </div>
+
+        <div class="form-group" id="edit-refresh-interval-group">
           <label for="select-edit-refresh-interval" data-i18n="autoRefreshIntervalLabel">Intervalo de Atualização Automática dos Canais (por perfil)</label>
           <select id="select-edit-refresh-interval" name="editAutoRefreshIntervalHours" class="form-control" aria-describedby="edit-refresh-interval-help">
             <option value="1">1h</option>
@@ -1280,6 +1260,29 @@
         <div class="master-search-results" id="master-search-results"></div>
       </div>
     </div>
+  </div>
+
+  <!-- Região de Notificações na Tela (Modern Web Guidance: persistent-toast-notifications) -->
+  <div id="toast-region" class="toast-region" role="region" data-i18n-aria-label="notificationsTitle" aria-label="Notificações">
+    <p class="visually-hidden" data-i18n="notificationsTitle">Notificações</p>
+    <div id="toast-live-region" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <aside id="update-toast" class="update-toast hidden" popover="manual" aria-labelledby="update-toast-title" aria-describedby="update-toast-desc update-toast-prompt">
+      <div class="update-toast-content">
+        <div class="update-toast-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </div>
+        <div class="update-toast-text">
+          <h4 id="update-toast-title" class="update-toast-title" data-i18n="updateNotificationTitle">Nova Versão Disponível!</h4>
+          <p id="update-toast-desc" class="update-toast-desc"></p>
+          <p id="update-toast-prompt" class="update-toast-prompt" data-i18n="updateToastPrompt">Deseja baixar a nova versão agora?</p>
+        </div>
+        <button type="button" class="update-toast-close" id="btn-toast-close" popovertarget="update-toast" popovertargetaction="hide" data-i18n-aria-label="btnClose" data-i18n-title="btnClose" aria-label="Fechar" title="Fechar">&times;</button>
+      </div>
+      <div class="update-toast-actions">
+        <button type="button" class="btn-secondary" id="btn-toast-dismiss" data-i18n="btnRemindLater">Lembrar Depois</button>
+        <button type="button" class="btn-amber" id="btn-toast-update" data-i18n="btnDownloadUpdate">Baixar Agora</button>
+      </div>
+    </aside>
   </div>
 
   <!-- Tela de Carregamento de Perfil -->
