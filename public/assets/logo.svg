@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#161B22"/>
+      <stop offset="100%" stop-color="#0D1117"/>
+    </linearGradient>
+    <linearGradient id="streamGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="streamGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#388BFD"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <clipPath id="playClip">
+      <path d="M 172 160 A 24 24 0 0 1 208.01 139.22 L 374.01 235.22 A 24 24 0 0 1 374.01 276.78 L 208.01 372.78 A 24 24 0 0 1 172 352 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Base Squircle Container (GitHub Dark) -->
+  <rect x="32" y="32" width="448" height="448" rx="112" fill="url(#bgGrad)" stroke="#30363D" stroke-width="10"/>
+
+  <!-- Flow Play Emblem -->
+  <g clip-path="url(#playClip)">
+    <path d="M0 0 H512 V252 H400 C250 300 200 200 120 236 H0 Z" fill="url(#streamGrad1)"/>
+    <path d="M0 236 H120 C200 200 250 300 400 252 H512 V512 H0 Z" fill="url(#streamGrad2)"/>
+    <path d="M0 236 H120 C200 200 250 300 400 252 H512" fill="none" stroke="#0D1117" stroke-width="14"/>
+  </g>
+</svg>

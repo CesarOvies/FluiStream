@@ -1,12 +1,11 @@
-# DEPRECATED (v1.1.0): Public Web distribution on GitHub Pages was discontinued in v1.1.0
-# due to browser security/streaming constraints (Mixed Content, CORS 302 redirects, PNA ports,
-# and lack of native MPEG-TS/AC3/EAC3 decoding). FluiStream now ships natively via Desktop
-# Portable (.NET 10 + WebView2 + LibVLC) and Android APK (WebView + NativeBridge + Media3).
-# Automatic deployment on push to `main` is disabled; only manual `workflow_dispatch` remains.
-
-name: Deploy GitHub Pages (Deprecated)
+name: Deploy GitHub Pages
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -31,10 +30,9 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Prepare Web Distribution
+      - name: Prepare Showcase Site
         run: |
           mkdir -p _site
-          cp -r src/web/* _site/
           cp -r public/* _site/
 
       - name: Upload Artifact
