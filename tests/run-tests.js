@@ -3622,8 +3622,8 @@ console.log('\n--- 32. Testes de Image Boost / Super Resolution 2K (Web, Desktop
 
 await test('IMAGE_BOOST_MODES, VideoPlayerController e MultiScreenController devem aplicar presets, persistir e delegar para Android/VLC', async () => {
   assert.deepEqual(IMAGE_BOOST_MODES, ['off', 'hd_plus', 'ultra_2k']);
-  assert.equal(IMAGE_BOOST_PRESETS.hd_plus.svgFilterId, 'flui-boost-hd-plus');
-  assert.equal(IMAGE_BOOST_PRESETS.ultra_2k.svgFilterId, 'flui-boost-ultra-2k');
+  assert.equal(IMAGE_BOOST_PRESETS.hd_plus.svgFilterId, null);
+  assert.equal(IMAGE_BOOST_PRESETS.ultra_2k.svgFilterId, null);
   assert.equal(IMAGE_BOOST_PRESETS.ultra_2k.targetHeight, 1440);
   assert.ok(IMAGE_BOOST_PRESETS.ultra_2k.sharpenSigma > IMAGE_BOOST_PRESETS.hd_plus.sharpenSigma);
 
@@ -3688,14 +3688,16 @@ await test('IMAGE_BOOST_MODES, VideoPlayerController e MultiScreenController dev
       assert.equal(ctrl.setImageBoost('hd_plus'), 'hd_plus');
       assert.equal(videoEl.classList.contains('boost-hd-plus'), true);
       assert.equal(containerEl.classList.contains('boost-hd-plus'), true);
-      assert.match(videoEl.style.filter, /#flui-boost-hd-plus/);
+      assert.equal(videoEl.style.filter, 'contrast(1.04) saturate(1.05)');
+      assert.doesNotMatch(videoEl.style.filter, /url\(/);
       assert.equal(ctrl.hls.capLevelToPlayerSize, false);
       assert.equal(globalThis.localStorage.getItem('fluistream_image_boost'), 'hd_plus');
       assert.deepEqual(androidCalls[0], { fn: 'setImageBoost', mode: 'hd_plus' });
 
       assert.equal(ctrl.cycleImageBoost(), 'ultra_2k');
       assert.equal(videoEl.classList.contains('boost-ultra-2k'), true);
-      assert.match(videoEl.style.filter, /#flui-boost-ultra-2k/);
+      assert.equal(videoEl.style.filter, 'contrast(1.07) saturate(1.09)');
+      assert.doesNotMatch(videoEl.style.filter, /url\(/);
 
       await ctrl.playStream({ name: 'Canal FHD', type: 'live', url: 'http://ex.com/live/u/p/10.m3u8' }, '', 'auto', 'hls');
       const lastSetIdx = androidCalls.map(c => c.fn).lastIndexOf('setImageBoost');
@@ -3736,7 +3738,8 @@ await test('IMAGE_BOOST_MODES, VideoPlayerController e MultiScreenController dev
       ms.setImageBoost('hd_plus');
       ms.attachSlot(0, slotVideo, { id: 'ms1', name: 'Slot 1', type: 'live', url: 'http://ex.com/1.mp4' }, '', 'auto', 'hls', slotStage);
       assert.equal(slotVideo.classList.contains('boost-hd-plus'), true);
-      assert.match(slotVideo.style.filter, /#flui-boost-hd-plus/);
+      assert.equal(slotVideo.style.filter, 'contrast(1.04) saturate(1.05)');
+      assert.doesNotMatch(slotVideo.style.filter, /url\(/);
 
       ms.setImageBoost('ultra_2k');
       assert.equal(slotVideo.classList.contains('boost-ultra-2k'), true);
@@ -3781,9 +3784,12 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   const storageJs = readFileSync(resolve(rootDir, 'src/web/js/storage.js'), 'utf8');
   const swJs = readFileSync(resolve(rootDir, 'src/web/sw.js'), 'utf8');
 
-  assert.match(html, /id="flui-svg-shader-defs"/);
-  assert.match(html, /id="flui-boost-hd-plus"/);
-  assert.match(html, /id="flui-boost-ultra-2k"/);
+  assert.doesNotMatch(html, /feConvolveMatrix/);
+  assert.doesNotMatch(html, /url\(#flui-boost-/);
+  assert.doesNotMatch(playerJs, /feConvolveMatrix/);
+  assert.doesNotMatch(playerJs, /url\(#flui-boost-/);
+  assert.doesNotMatch(css, /feConvolveMatrix/);
+  assert.doesNotMatch(css, /url\(#flui-boost-/);
   assert.match(html, /id="main-video-upscale-canvas"/);
   assert.match(html, /id="player-boost-osd"/);
   assert.match(html, /id="select-image-boost"/);
@@ -3792,7 +3798,8 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   assert.match(html, /js\/app\.js\?v=2\.1\.0/);
 
   assert.match(css, /\.video-upscale-canvas/);
-  assert.match(css, /#player-wrapper\.webgl-upscale-active #main-video/);
+  assert.match(css, /#player-wrapper\.webgl-upscale-active #main-video\s*\{[^}]*filter:\s*none\s*!important/);
+  assert.doesNotMatch(css, /#player-wrapper\.webgl-upscale-active #main-video\s*\{[^}]*opacity:/);
   assert.match(css, /\.player-boost-osd/);
   assert.match(css, /#main-video\.boost-hd-plus/);
   assert.match(css, /#main-video\.boost-ultra-2k/);
@@ -3806,22 +3813,34 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   assert.match(playerJs, /export class WebGlVideoUpscaler/);
   assert.match(playerJs, /_configureVideoCrossOrigin\(/);
   assert.match(playerJs, /_syncWebGlUpscaler\(/);
+  assert.doesNotMatch(playerJs, /UNPACK_FLIP_Y_WEBGL/);
+  assert.match(playerJs, /1\.0 - a_texCoord\.y/);
+  assert.doesNotMatch(playerJs, /texSubImage2D/);
+  assert.doesNotMatch(playerJs, /requestVideoFrameCallback/);
+  assert.doesNotMatch(playerJs, /exp\(-abs\(/);
+  assert.match(playerJs, /getVideoPlaybackQuality/);
+  assert.match(playerJs, /WEBGL_FROZEN/);
+  assert.match(playerJs, /WEBGL_GL_ERROR/);
+  assert.match(playerJs, /WEBGL_TOO_SLOW/);
   assert.match(swJs, /CACHE_NAME\s*=\s*'fluistream-v2\.1\.0'/);
 
-  // Desktop Windows LibVLC & WebView2 VSR
+  // Desktop Windows LibVLC & WebView2 VSR (zero-copy D3D11 only, no CPU sharpen/postproc)
   const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
   const locCs = readFileSync(resolve(rootDir, 'src/desktop/LocalizationService.cs'), 'utf8');
   assert.match(mainFormCs, /NvidiaVpSuperResolution,VpSuperResolution/);
   assert.match(mainFormCs, /ApplyVlcImageBoostToMedia/);
   assert.match(mainFormCs, /ApplyVlcImageBoostToPlayer/);
   assert.match(mainFormCs, /:d3d11-upscaling=super/);
+  assert.doesNotMatch(mainFormCs, /:video-filter=sharpen/);
+  assert.doesNotMatch(mainFormCs, /:video-filter=postproc/);
+  assert.doesNotMatch(mainFormCs, /:postproc-q/);
   assert.match(mainFormCs, /action == "SET_IMAGE_BOOST"/);
   assert.match(mainFormCs, /_cmbVlcBoost/);
   assert.match(mainFormCs, /handleNativeImageBoost/);
   assert.match(locCs, /\["VlcBoostLabel"\]/);
   assert.match(locCs, /\["VlcBoostUltra2k"\]/);
 
-  // Android & Android TV Media3 Effects
+  // Android & Android TV Media3 Effects (native bypass when off, 2-tex pool, 5-tap CAS, stutter fallback)
   const gradleKts = readFileSync(resolve(rootDir, 'src/android/app/build.gradle.kts'), 'utf8');
   const playerKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
   const bridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
@@ -3831,10 +3850,13 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
 
   assert.match(gradleKts, /androidx\.media3:media3-effect:1\.3\.1/);
   assert.match(playerKt, /fun setImageBoost\(mode: String\)/);
-  assert.match(playerKt, /Presentation\.createForHeight\(1440\)/);
+  assert.doesNotMatch(playerKt, /Presentation\.createForHeight/);
+  assert.match(playerKt, /super\.buildVideoRenderers\(/);
   assert.match(playerKt, /CasSharpenGlEffect/);
   assert.match(playerKt, /CasSharpenShaderProgram/);
-  assert.match(playerKt, /BaseGlShaderProgram/);
+  assert.match(playerKt, /BaseGlShaderProgram\(useHdr, 2\)/);
+  assert.doesNotMatch(playerKt, /exp\(-abs\(/);
+  assert.match(playerKt, /onDroppedVideoFrames/);
   assert.match(playerKt, /setEnableColorTransfers\(/);
   assert.doesNotMatch(playerKt, /\bContrast\(|HslAdjustment/);
   assert.match(playerKt, /player\.setVideoEffects\(effects\)/);
@@ -3882,10 +3904,13 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
   };
 
   let throwTaint = false;
+  let mockGlError = 0;
   let drawCalls = 0;
   let texImageCalls = 0;
+  let mockTotalFrames = 1;
   const uniformsSet = {};
   const mockGl = {
+    NO_ERROR: 0,
     VERTEX_SHADER: 1,
     FRAGMENT_SHADER: 2,
     COMPILE_STATUS: 3,
@@ -3894,7 +3919,6 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     STATIC_DRAW: 6,
     FLOAT: 7,
     TEXTURE_2D: 8,
-    UNPACK_FLIP_Y_WEBGL: 9,
     TEXTURE_WRAP_S: 10,
     TEXTURE_WRAP_T: 11,
     TEXTURE_MIN_FILTER: 12,
@@ -3928,6 +3952,7 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     texParameteri: () => {},
     getUniformLocation: (_p, name) => name,
     getParameter: () => [4096, 4096],
+    getError: () => mockGlError,
     viewport: () => {},
     activeTexture: () => {},
     texImage2D: () => {
@@ -3962,9 +3987,11 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     videoHeight: 720,
     currentTime: 12.5,
     paused: false,
+    ended: false,
     crossOrigin: null,
     style: { display: 'block', filter: '' },
     classList: makeClassList(),
+    getVideoPlaybackQuality: () => ({ totalVideoFrames: mockTotalFrames }),
     setAttribute(k, v) { attrs.set(k, v); },
     removeAttribute(k) { attrs.delete(k); },
     addEventListener: () => {},
@@ -4014,16 +4041,43 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     assert.ok(queueBoost[0].url.startsWith('http://127.0.0.1:5055/proxy?url='), 'VOD com Image Boost ativo deve priorizar proxy local CORS para WebGL');
     assert.equal(queueBoost[0].corsProxied, true);
 
-    // 2. Render WebGL 2K CAS + aspect ratio sincronizado
+    // 2. Render WebGL 2K CAS + aspect ratio sincronizado + caps + texImage2D + skip de frame duplicado
     ctrl.setImageBoost('ultra_2k');
     assert.ok(ctrl.webglUpscaler instanceof WebGlVideoUpscaler);
-    assert.equal(texImageCalls >= 1, true);
+    assert.equal(texImageCalls, 1);
     assert.equal(drawCalls >= 1, true);
     assert.equal(upscaleCanvas.height, 1440);
     assert.equal(upscaleCanvas.width, 2560);
     assert.equal(upscaleCanvas.classList.contains('hidden'), false);
     assert.equal(container.classList.contains('webgl-upscale-active'), true);
     assert.equal(uniformsSet.u_sharpness, IMAGE_BOOST_PRESETS.ultra_2k.webgl.sharpness);
+
+    // Frame duplicado via rAF (mesmo currentTime e totalVideoFrames) deve ser ignorado
+    const drawsBeforeDup = drawCalls;
+    ctrl.webglUpscaler.renderFrame(false);
+    assert.equal(drawCalls, drawsBeforeDup, 'rAF nao deve re-enviar frame sem mudanca de currentTime ou totalVideoFrames');
+
+    // Novo frame (currentTime avancado) deve usar texImage2D
+    mockVideo.currentTime = 12.6;
+    ctrl.webglUpscaler.renderFrame(false);
+    assert.equal(texImageCalls, 2, 'Deve usar texImage2D para novo frame por currentTime');
+
+    // Novo frame (totalVideoFrames avancado, mesmo currentTime) deve renderizar
+    mockTotalFrames = 2;
+    ctrl.webglUpscaler.renderFrame(false);
+    assert.equal(texImageCalls, 3, 'Deve usar texImage2D quando totalVideoFrames avanca');
+
+    // Cap HD+ em 1920x1080 mesmo em viewport 2x
+    ctrl.setImageBoost('hd_plus');
+    assert.equal(upscaleCanvas.width, 1920);
+    assert.equal(upscaleCanvas.height, 1080);
+
+    // Cap Ultra 2K nunca oversampla para 4K (3840x2160)
+    upscaleCanvas.clientHeight = 2160;
+    ctrl.setImageBoost('ultra_2k');
+    assert.equal(upscaleCanvas.width, 2560);
+    assert.equal(upscaleCanvas.height, 1440);
+    upscaleCanvas.clientHeight = 720;
 
     ctrl.setAspectRatio('fill');
     assert.equal(upscaleCanvas.classList.contains('aspect-fill'), true);
@@ -4037,6 +4091,73 @@ await test('WebGlVideoUpscaler, CORS crossOrigin e fallback CSS devem renderizar
     assert.equal(upscaleCanvas.classList.contains('hidden'), true);
     assert.equal(container.classList.contains('webgl-upscale-active'), false);
     assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+
+    // 3b. Fallback automatico em WEBGL_GL_ERROR (INVALID_OPERATION = 1282)
+    throwTaint = false;
+    ctrl._webglCorsBlocked = false;
+    ctrl._webglHardwareBlocked = false;
+    mockGlError = 1282;
+    ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, false);
+    ctrl.webglUpscaler.renderFrame(true);
+    assert.equal(ctrl._webglCorsBlocked, true, 'WEBGL_GL_ERROR deve bloquear WebGL para o canal atual');
+    assert.equal(ctrl.webglUpscaler.active, false);
+    assert.equal(upscaleCanvas.classList.contains('hidden'), true);
+    assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+    mockGlError = 0;
+
+    // 3c. Watchdog anti-freeze Caso A: video avanca sem canvas renderizar
+    ctrl._webglCorsBlocked = false;
+    mockVideo.readyState = 4;
+    mockVideo.paused = false;
+    mockVideo.ended = false;
+    mockVideo.currentTime = 20.0;
+    ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, false);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(1000), false);
+    mockVideo.currentTime = 21.0; // avanca 1.0s sem renderFrame
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(2000), true, 'Caso A deve detectar canvas congelado');
+    assert.equal(ctrl._webglCorsBlocked, true);
+    assert.equal(ctrl.webglUpscaler.active, false);
+    assert.equal(upscaleCanvas.classList.contains('hidden'), true);
+    assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+
+    // 3d. Watchdog anti-freeze Caso B: decoder com buffer (readyState >= 3) travado >= 2500ms
+    ctrl._webglCorsBlocked = false;
+    mockVideo.currentTime = 30.0;
+    mockTotalFrames = 10;
+    ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, true);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(1000), false);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(2000), false);
+    assert.equal(ctrl.webglUpscaler._checkFreezeWatchdog(4500), true, 'Caso B deve detectar decoder travado >= 2500ms');
+    assert.equal(ctrl._webglCorsBlocked, true);
+    assert.equal(ctrl.webglUpscaler.active, false);
+    assert.equal(upscaleCanvas.classList.contains('hidden'), true);
+    assert.equal(mockVideo.classList.contains('boost-ultra-2k'), true);
+
+    // 4. Watchdog de performance: reduz escala para 0.75 e depois desativa via WEBGL_TOO_SLOW
+    throwTaint = false;
+    ctrl._webglCorsBlocked = false;
+    ctrl._webglHardwareBlocked = false;
+    const prevPerf = globalThis.performance;
+    let fakeNow = 0;
+    globalThis.performance = { now: () => { fakeNow += 25; return fakeNow; } };
+    try {
+      ctrl.webglUpscaler.setPreset(IMAGE_BOOST_PRESETS.ultra_2k, true, false);
+      for (let i = 0; i < 12; i++) {
+        mockVideo.currentTime += 0.04;
+        ctrl.webglUpscaler.renderFrame(false);
+      }
+      assert.equal(ctrl.webglUpscaler._resolutionScale, 0.75, 'Watchdog deve reduzir escala apos frames lentos');
+      for (let i = 0; i < 12; i++) {
+        mockVideo.currentTime += 0.04;
+        ctrl.webglUpscaler.renderFrame(false);
+      }
+      assert.equal(ctrl.webglUpscaler._performanceFallback, true, 'Watchdog deve ativar fallback se continuar lento em 0.75');
+      assert.equal(ctrl._webglHardwareBlocked, true);
+      assert.equal(ctrl.webglUpscaler.active, false);
+    } finally {
+      if (prevPerf === undefined) delete globalThis.performance;
+      else globalThis.performance = prevPerf;
+    }
 
     ctrl.stop();
     assert.equal(ctrl.webglUpscaler.active, false);

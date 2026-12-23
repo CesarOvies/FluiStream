@@ -29,10 +29,10 @@ import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.DefaultVideoFrameProcessor
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
-import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.video.CompositingVideoSinkProvider
@@ -67,6 +67,7 @@ class VideoPlayerManager(
     private var currentAspectRatio: String = "auto"
     private var currentImageBoost: String = "off"
     private var forceColorTransfersForHdr: Boolean = false
+    private var boostStutterStrikes: Int = 0
     private var naturalVideoAspectRatio: Float = 0f
     private val pendingFallbackUrls = ArrayDeque<String>()
     private var hasExplicitFallbackUrls: Boolean = false
@@ -162,6 +163,7 @@ class VideoPlayerManager(
         cancelPendingReconnect()
         playbackGeneration++
         reconnectAttempts = 0
+        boostStutterStrikes = 0
         lastVodResumePositionMs = 0L
         ensurePlayer()
 
@@ -215,6 +217,7 @@ class VideoPlayerManager(
         }
         val modeChanged = normalized != currentImageBoost
         currentImageBoost = normalized
+        boostStutterStrikes = 0
         if (modeChanged) {
             forceColorTransfersForHdr = false
         }
@@ -270,6 +273,7 @@ class VideoPlayerManager(
         cancelPendingReconnect()
         playbackGeneration++
         reconnectAttempts = 0
+        boostStutterStrikes = 0
         allCandidateUrls = emptyList()
         lastVodResumePositionMs = 0L
         isPlayingStream = false
@@ -414,6 +418,7 @@ class VideoPlayerManager(
         cancelPendingReconnect()
         playbackGeneration++
         reconnectAttempts = 0
+        boostStutterStrikes = 0
         allCandidateUrls = emptyList()
         lastVodResumePositionMs = 0L
         playerView.player = null
@@ -458,6 +463,19 @@ class VideoPlayerManager(
                 allowedVideoJoiningTimeMs: Long,
                 out: ArrayList<Renderer>
             ) {
+                if (currentImageBoost == "off") {
+                    super.buildVideoRenderers(
+                        context,
+                        extensionRendererMode,
+                        mediaCodecSelector,
+                        enableDecoderFallback,
+                        eventHandler,
+                        eventListener,
+                        allowedVideoJoiningTimeMs,
+                        out
+                    )
+                    return
+                }
                 val frameProcessorFactory = DefaultVideoFrameProcessor.Factory.Builder()
                     .setEnableColorTransfers(forceColorTransfersForHdr)
                     .build()
@@ -473,7 +491,7 @@ class VideoPlayerManager(
                         enableDecoderFallback,
                         eventHandler,
                         eventListener,
-                        MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY,
+                        20,
                         30f,
                         videoSinkProvider
                     )
@@ -601,6 +619,41 @@ class VideoPlayerManager(
             }
         })
 
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long
+            ) {
+                if (currentImageBoost == "off" || !isPlayingStream || exoPlayer !== player) return
+                if (droppedFrames >= 20 && elapsedMs in 1L..4000L) {
+                    boostStutterStrikes += 1
+                } else if (elapsedMs > 4000L) {
+                    boostStutterStrikes = (boostStutterStrikes - 1).coerceAtLeast(0)
+                }
+                if (boostStutterStrikes >= 2) {
+                    android.util.Log.w(
+                        "VideoPlayerManager",
+                        "Sustained dropped video frames ($droppedFrames in ${elapsedMs}ms) with boost=$currentImageBoost; falling back to boost=off"
+                    )
+                    boostStutterStrikes = 0
+                    forceColorTransfersForHdr = false
+                    currentImageBoost = "off"
+                    applyImageBoostEffects(player, "off")
+                    updateBoostButtonText("off")
+                    onImageBoostChanged("off")
+                    val fallbackUrl = currentPlayUrl
+                    if (isPlayingStream && fallbackUrl.isNotEmpty()) {
+                        playerView.post {
+                            if (isPlayingStream && currentPlayUrl == fallbackUrl && exoPlayer === player) {
+                                restartPlaybackWithCurrentBoost(player, fallbackUrl)
+                            }
+                        }
+                    }
+                }
+            }
+        })
+
         if (currentImageBoost != "off") {
             applyImageBoostEffects(player, currentImageBoost)
         }
@@ -620,12 +673,10 @@ class VideoPlayerManager(
     private fun applyImageBoostEffects(player: ExoPlayer, mode: String) {
         val effects: List<Effect> = when (mode) {
             "hd_plus" -> listOf(
-                CasSharpenGlEffect(sharpness = 0.55f, detailGain = 0.32f, deblock = 0.20f),
-                Presentation.createForHeight(1080)
+                CasSharpenGlEffect(sharpness = 0.55f, detailGain = 0.32f, deblock = 0.20f)
             )
             "ultra_2k" -> listOf(
-                CasSharpenGlEffect(sharpness = 0.88f, detailGain = 0.54f, deblock = 0.30f),
-                Presentation.createForHeight(1440)
+                CasSharpenGlEffect(sharpness = 0.88f, detailGain = 0.54f, deblock = 0.30f)
             )
             else -> emptyList()
         }
@@ -800,7 +851,7 @@ private class CasSharpenShaderProgram(
     sharpness: Float,
     detailGain: Float,
     deblock: Float
-) : BaseGlShaderProgram(useHdr, 1) {
+) : BaseGlShaderProgram(useHdr, 2) {
 
     private val glProgram: GlProgram = try {
         GlProgram(VERTEX_SHADER, FRAGMENT_SHADER).apply {
@@ -858,18 +909,19 @@ void main() {
 
         private const val FRAGMENT_SHADER = """
 #version 100
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
 precision mediump float;
-#endif
 
 uniform sampler2D uTexSampler;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+uniform highp vec2 uTexelSize;
+varying highp vec2 vTexSamplingCoord;
+#else
 uniform vec2 uTexelSize;
+varying vec2 vTexSamplingCoord;
+#endif
 uniform float uSharpness;
 uniform float uDetailGain;
 uniform float uDeblock;
-varying vec2 vTexSamplingCoord;
 
 float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -880,47 +932,32 @@ void main() {
   vec2 dx = vec2(uTexelSize.x, 0.0);
   vec2 dy = vec2(0.0, uTexelSize.y);
 
-  vec3 a = texture2D(uTexSampler, uv - dx - dy).rgb;
   vec3 b = texture2D(uTexSampler, uv - dy).rgb;
-  vec3 c = texture2D(uTexSampler, uv + dx - dy).rgb;
   vec3 d = texture2D(uTexSampler, uv - dx).rgb;
   vec4 centerTex = texture2D(uTexSampler, uv);
   vec3 e = centerTex.rgb;
   vec3 f = texture2D(uTexSampler, uv + dx).rgb;
-  vec3 g = texture2D(uTexSampler, uv - dx + dy).rgb;
   vec3 h = texture2D(uTexSampler, uv + dy).rgb;
-  vec3 i = texture2D(uTexSampler, uv + dx + dy).rgb;
 
   float le = luma(e);
-  float la = luma(a);
   float lb = luma(b);
-  float lc = luma(c);
   float ld = luma(d);
   float lf = luma(f);
-  float lg = luma(g);
   float lh = luma(h);
-  float li = luma(i);
 
-  // Edge-preserving bilateral deblock for compressed IPTV feeds
-  float wb = exp(-abs(lb - le) * 20.0);
-  float wd = exp(-abs(ld - le) * 20.0);
-  float wf = exp(-abs(lf - le) * 20.0);
-  float wh = exp(-abs(lh - le) * 20.0);
+  // Fast edge-preserving linear tent deblock (no exp() transcendentals)
+  float wb = max(0.0, 1.0 - abs(lb - le) * 14.0);
+  float wd = max(0.0, 1.0 - abs(ld - le) * 14.0);
+  float wf = max(0.0, 1.0 - abs(lf - le) * 14.0);
+  float wh = max(0.0, 1.0 - abs(lh - le) * 14.0);
   float wSum = 1.0 + wb + wd + wf + wh;
   vec3 smoothBase = (e + b * wb + d * wd + f * wf + h * wh) / wSum;
   vec3 base = mix(e, smoothBase, clamp(uDeblock * 0.55, 0.0, 0.5));
   float lBase = luma(base);
 
-  // Luminance-preserving AMD FidelityFX CAS 9-tap (zero black crush or chroma shift)
-  float minL = min(min(ld, lf), min(lb, lh));
-  minL = min(minL, lBase);
-  float minL2 = min(minL, min(min(la, lc), min(lg, li)));
-  minL = (minL + minL2) * 0.5;
-
-  float maxL = max(max(ld, lf), max(lb, lh));
-  maxL = max(maxL, lBase);
-  float maxL2 = max(maxL, max(max(la, lc), max(lg, li)));
-  maxL = (maxL + maxL2) * 0.5;
+  // Fast 5-tap luminance-preserving AMD FidelityFX CAS
+  float minL = min(min(min(ld, lf), min(lb, lh)), lBase);
+  float maxL = max(max(max(ld, lf), max(lb, lh)), lBase);
 
   float ampL = clamp(min(minL, max(2.0 - maxL, 0.0)) / max(maxL, 0.0001), 0.0, 1.0);
   ampL = sqrt(ampL);
@@ -936,10 +973,8 @@ void main() {
   float targetLuma = clamp(lBase + ((casLuma - lBase) + detailL) * shadowGuard, minL, maxL);
   float deltaL = targetLuma - lBase;
 
-  vec3 minRGB = min(min(d, f), min(b, h));
-  minRGB = min(minRGB, base);
-  vec3 maxRGB = max(max(d, f), max(b, h));
-  maxRGB = max(maxRGB, base);
+  vec3 minRGB = min(min(min(d, f), min(b, h)), base);
+  vec3 maxRGB = max(max(max(d, f), max(b, h)), base);
   vec3 color = clamp(base + vec3(deltaL), minRGB, maxRGB);
 
   gl_FragColor = vec4(color, centerTex.a);

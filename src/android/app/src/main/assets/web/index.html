@@ -85,28 +85,6 @@
   <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js"></script>
 </head>
 <body>
-  <svg id="flui-svg-shader-defs" aria-hidden="true" style="position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none;">
-    <defs>
-      <filter id="flui-boost-hd-plus" color-interpolation-filters="sRGB">
-        <feConvolveMatrix order="3" kernelMatrix="0 -0.45 0 -0.45 2.8 -0.45 0 -0.45 0" preserveAlpha="true" />
-        <feComponentTransfer>
-          <feFuncR type="gamma" amplitude="1.02" exponent="0.98" offset="-0.004" />
-          <feFuncG type="gamma" amplitude="1.02" exponent="0.98" offset="-0.004" />
-          <feFuncB type="gamma" amplitude="1.02" exponent="0.98" offset="-0.004" />
-        </feComponentTransfer>
-        <feColorMatrix type="saturate" values="1.08" />
-      </filter>
-      <filter id="flui-boost-ultra-2k" color-interpolation-filters="sRGB">
-        <feConvolveMatrix order="3" kernelMatrix="-0.18 -0.42 -0.18 -0.42 3.40 -0.42 -0.18 -0.42 -0.18" preserveAlpha="true" />
-        <feComponentTransfer>
-          <feFuncR type="gamma" amplitude="1.04" exponent="0.95" offset="-0.012" />
-          <feFuncG type="gamma" amplitude="1.04" exponent="0.95" offset="-0.012" />
-          <feFuncB type="gamma" amplitude="1.04" exponent="0.95" offset="-0.012" />
-        </feComponentTransfer>
-        <feColorMatrix type="saturate" values="1.14" />
-      </filter>
-    </defs>
-  </svg>
 
   <!-- Barra Superior de Navegação -->
   <header class="app-header" id="app-header">

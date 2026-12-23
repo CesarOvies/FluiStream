@@ -29,7 +29,6 @@ export const IMAGE_BOOST_PRESETS = {
       sharpness: 0,
       detailGain: 0,
       deblock: 0,
-      contrast: 1.0,
       vibrance: 0,
       superScale: 1.0
     }
@@ -37,10 +36,10 @@ export const IMAGE_BOOST_PRESETS = {
   hd_plus: {
     id: 'hd_plus',
     cssClass: 'boost-hd-plus',
-    svgFilterId: 'flui-boost-hd-plus',
-    cssFilter: 'url(#flui-boost-hd-plus) contrast(1.04) saturate(1.05)',
+    svgFilterId: null,
+    cssFilter: 'contrast(1.04) saturate(1.05)',
     sharpenSigma: 0.18,
-    contrast: 1.03,
+    contrast: 1.04,
     saturation: 1.05,
     targetHeight: 1080,
     webgl: {
@@ -48,7 +47,6 @@ export const IMAGE_BOOST_PRESETS = {
       sharpness: 0.55,
       detailGain: 0.32,
       deblock: 0.20,
-      contrast: 1.0,
       vibrance: 0.05,
       superScale: 1.5
     }
@@ -56,18 +54,17 @@ export const IMAGE_BOOST_PRESETS = {
   ultra_2k: {
     id: 'ultra_2k',
     cssClass: 'boost-ultra-2k',
-    svgFilterId: 'flui-boost-ultra-2k',
-    cssFilter: 'url(#flui-boost-ultra-2k) contrast(1.06) saturate(1.08)',
+    svgFilterId: null,
+    cssFilter: 'contrast(1.07) saturate(1.09)',
     sharpenSigma: 0.32,
-    contrast: 1.05,
-    saturation: 1.08,
+    contrast: 1.07,
+    saturation: 1.09,
     targetHeight: 1440,
     webgl: {
       enabled: true,
       sharpness: 0.88,
       detailGain: 0.54,
       deblock: 0.30,
-      contrast: 1.0,
       vibrance: 0.08,
       superScale: 2.0
     }
@@ -80,26 +77,25 @@ attribute vec2 a_texCoord;
 varying vec2 v_texCoord;
 void main() {
   gl_Position = vec4(a_position, 0.0, 1.0);
-  v_texCoord = a_texCoord;
+  v_texCoord = vec2(a_texCoord.x, 1.0 - a_texCoord.y);
 }
 `;
 
 const UPSCALER_FRAGMENT_SHADER = `
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
 precision mediump float;
-#endif
 
 uniform sampler2D u_texture;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+uniform highp vec2 u_texelSize;
+varying highp vec2 v_texCoord;
+#else
 uniform vec2 u_texelSize;
+varying vec2 v_texCoord;
+#endif
 uniform float u_sharpness;
 uniform float u_detailGain;
 uniform float u_deblock;
-uniform float u_contrast;
 uniform float u_vibrance;
-
-varying vec2 v_texCoord;
 
 float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -109,46 +105,31 @@ void main() {
   vec2 dx = vec2(u_texelSize.x, 0.0);
   vec2 dy = vec2(0.0, u_texelSize.y);
 
-  vec3 a = texture2D(u_texture, v_texCoord - dx - dy).rgb;
   vec3 b = texture2D(u_texture, v_texCoord - dy).rgb;
-  vec3 c = texture2D(u_texture, v_texCoord + dx - dy).rgb;
   vec3 d = texture2D(u_texture, v_texCoord - dx).rgb;
   vec3 e = texture2D(u_texture, v_texCoord).rgb;
   vec3 f = texture2D(u_texture, v_texCoord + dx).rgb;
-  vec3 g = texture2D(u_texture, v_texCoord - dx + dy).rgb;
   vec3 h = texture2D(u_texture, v_texCoord + dy).rgb;
-  vec3 i = texture2D(u_texture, v_texCoord + dx + dy).rgb;
 
-  // Edge-preserving bilateral deblock (smooths H.264/HEVC flat macroblocks without blurring edges)
   float le = luma(e);
-  float la = luma(a);
   float lb = luma(b);
-  float lc = luma(c);
   float ld = luma(d);
   float lf = luma(f);
-  float lg = luma(g);
   float lh = luma(h);
-  float li = luma(i);
 
-  float wb = exp(-abs(lb - le) * 20.0);
-  float wd = exp(-abs(ld - le) * 20.0);
-  float wf = exp(-abs(lf - le) * 20.0);
-  float wh = exp(-abs(lh - le) * 20.0);
+  // Fast edge-preserving linear tent deblock (no exp() transcendentals)
+  float wb = max(0.0, 1.0 - abs(lb - le) * 14.0);
+  float wd = max(0.0, 1.0 - abs(ld - le) * 14.0);
+  float wf = max(0.0, 1.0 - abs(lf - le) * 14.0);
+  float wh = max(0.0, 1.0 - abs(lh - le) * 14.0);
   float wSum = 1.0 + wb + wd + wf + wh;
   vec3 smoothBase = (e + b * wb + d * wd + f * wf + h * wh) / wSum;
   vec3 base = mix(e, smoothBase, clamp(u_deblock * 0.55, 0.0, 0.5));
   float lBase = luma(base);
 
-  // Luminance-driven AMD FidelityFX CAS 9-tap + shadow noise guard
-  float minL = min(min(ld, lf), min(lb, lh));
-  minL = min(minL, lBase);
-  float minL2 = min(minL, min(min(la, lc), min(lg, li)));
-  minL = (minL + minL2) * 0.5;
-
-  float maxL = max(max(ld, lf), max(lb, lh));
-  maxL = max(maxL, lBase);
-  float maxL2 = max(maxL, max(max(la, lc), max(lg, li)));
-  maxL = (maxL + maxL2) * 0.5;
+  // Fast 5-tap luminance-driven AMD FidelityFX CAS + shadow noise guard
+  float minL = min(min(min(ld, lf), min(lb, lh)), lBase);
+  float maxL = max(max(max(ld, lf), max(lb, lh)), lBase);
 
   float ampL = clamp(min(minL, max(2.0 - maxL, 0.0)) / max(maxL, 0.0001), 0.0, 1.0);
   ampL = sqrt(ampL);
@@ -157,20 +138,18 @@ void main() {
   float wL = max(ampL * peak, -0.19);
   float casLuma = clamp((lb * wL + ld * wL + lf * wL + lh * wL + lBase) / (1.0 + 4.0 * wL), 0.0, 1.0);
 
-  // High-frequency detail reconstruction gated in dark shadows (zero black crush or block noise)
+  // High-frequency detail reconstruction gated in dark shadows
   float blurL = (lb + ld + lf + lh) * 0.25;
   float detailL = (lBase - blurL) * (u_detailGain * 0.65);
   float shadowGuard = smoothstep(0.015, 0.07, le);
   float targetLuma = clamp(lBase + ((casLuma - lBase) + detailL) * shadowGuard, minL, maxL);
   float deltaL = targetLuma - lBase;
 
-  vec3 minRGB = min(min(d, f), min(b, h));
-  minRGB = min(minRGB, base);
-  vec3 maxRGB = max(max(d, f), max(b, h));
-  maxRGB = max(maxRGB, base);
+  vec3 minRGB = min(min(min(d, f), min(b, h)), base);
+  vec3 maxRGB = max(max(max(d, f), max(b, h)), base);
   vec3 color = clamp(base + vec3(deltaL), minRGB, maxRGB);
 
-  // Subtle shadow-guarded adaptive vibrance (never clips black levels or skin hues)
+  // Shadow-guarded adaptive vibrance
   float maxC = max(color.r, max(color.g, color.b));
   float minC = min(color.r, min(color.g, color.b));
   float avgC = (color.r + color.g + color.b) * 0.3333333;
@@ -199,11 +178,20 @@ export class WebGlVideoUpscaler {
     this._tainted = false;
     this._frameErrors = 0;
     this._rafId = null;
-    this._rvfcId = null;
     this._lastVideoTime = -1;
+    this._lastFrameCount = -1;
     this._lastRenderedPresetId = 'off';
     this._lastWidth = 0;
     this._lastHeight = 0;
+    this._renderedFrames = 0;
+    this._watchdogTimer = null;
+    this._watchdogLastRendered = 0;
+    this._watchdogLastVideoTime = -1;
+    this._watchdogLastFrameCount = -1;
+    this._watchdogStallSince = 0;
+    this._resolutionScale = 1.0;
+    this._slowFrameStreak = 0;
+    this._performanceFallback = false;
 
     if (this.canvas && typeof this.canvas.addEventListener === 'function') {
       this.canvas.addEventListener('webglcontextlost', (e) => {
@@ -244,7 +232,7 @@ export class WebGlVideoUpscaler {
         depth: false,
         stencil: false,
         preserveDrawingBuffer: false,
-        powerPreference: 'high-performance'
+        powerPreference: 'default'
       };
       const gl = this.canvas.getContext('webgl', ctxOpts) || this.canvas.getContext('experimental-webgl', ctxOpts);
       if (!gl) {
@@ -293,7 +281,6 @@ export class WebGlVideoUpscaler {
 
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -308,7 +295,6 @@ export class WebGlVideoUpscaler {
         sharpness: gl.getUniformLocation(program, 'u_sharpness'),
         detailGain: gl.getUniformLocation(program, 'u_detailGain'),
         deblock: gl.getUniformLocation(program, 'u_deblock'),
-        contrast: gl.getUniformLocation(program, 'u_contrast'),
         vibrance: gl.getUniformLocation(program, 'u_vibrance')
       };
       return true;
@@ -320,27 +306,58 @@ export class WebGlVideoUpscaler {
   }
 
   _teardownGl() {
+    this._stopWatchdog();
     this.gl = null;
     this.program = null;
     this.texture = null;
     this.uniforms = {};
     this._lastWidth = 0;
     this._lastHeight = 0;
+    this._renderedFrames = 0;
+    this._lastFrameCount = -1;
+    this._watchdogStallSince = 0;
+    this._watchdogLastRendered = 0;
+    this._watchdogLastVideoTime = -1;
+    this._watchdogLastFrameCount = -1;
+  }
+
+  _getVideoFrameCounter() {
+    if (!this.video) return -1;
+    try {
+      const q = this.video.getVideoPlaybackQuality?.();
+      if (q && typeof q.totalVideoFrames === 'number' && Number.isFinite(q.totalVideoFrames) && q.totalVideoFrames > 0) {
+        return q.totalVideoFrames;
+      }
+    } catch {}
+    const webkitCount = this.video.webkitDecodedFrameCount;
+    if (typeof webkitCount === 'number' && Number.isFinite(webkitCount) && webkitCount > 0) {
+      return webkitCount;
+    }
+    return -1;
   }
 
   _resizeCanvasIfNeeded(vw, vh) {
     if (!this.canvas || !this.gl || vw <= 0 || vh <= 0) return;
-    const cfg = this.preset?.webgl || {};
-    const superScale = cfg.superScale || 1.5;
     const isUltra = this.preset?.id === 'ultra_2k';
     const dpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2);
-    const dispH = (this.canvas.clientHeight || this.container?.clientHeight || vh) * dpr;
+    const rawCssH = this.canvas.clientHeight || this.container?.clientHeight || 0;
+    const rawCssW = this.canvas.clientWidth || this.container?.clientWidth || 0;
+    const videoAspect = vw / vh;
 
-    let targetH = Math.max(Math.round(vh * superScale), Math.round(dispH), isUltra ? 1440 : 1080);
-    let targetW = Math.round((targetH * vw) / vh);
+    let dispH = rawCssH > 0 ? rawCssH * dpr : vh;
+    let dispW = rawCssW > 0 ? rawCssW * dpr : Math.round(dispH * videoAspect);
+    if (dispW / dispH > videoAspect) {
+      dispW = Math.round(dispH * videoAspect);
+    } else {
+      dispH = Math.round(dispW / videoAspect);
+    }
 
-    let maxW = isUltra ? 3840 : 2560;
-    let maxH = isUltra ? 2160 : 1440;
+    const scale = this._resolutionScale || 1.0;
+    let targetW = Math.max(1, Math.round(dispW * scale));
+    let targetH = Math.max(1, Math.round(dispH * scale));
+
+    let maxW = isUltra ? 2560 : 1920;
+    let maxH = isUltra ? 1440 : 1080;
     try {
       const vpDims = this.gl.getParameter(this.gl.MAX_VIEWPORT_DIMS);
       if (vpDims && vpDims.length >= 2) {
@@ -351,15 +368,15 @@ export class WebGlVideoUpscaler {
 
     if (targetW > maxW) {
       targetW = maxW;
-      targetH = Math.max(2, Math.round((targetW * vh) / vw));
+      targetH = Math.max(2, Math.round(targetW / videoAspect));
     }
     if (targetH > maxH) {
       targetH = maxH;
-      targetW = Math.max(2, Math.round((targetH * vw) / vh));
+      targetW = Math.max(2, Math.round(targetH * videoAspect));
     }
 
-    targetW = Math.max(vw, targetW);
-    targetH = Math.max(vh, targetH);
+    targetW = Math.max(2, targetW);
+    targetH = Math.max(2, targetH);
 
     if (this._lastWidth !== targetW || this._lastHeight !== targetH) {
       this.canvas.width = targetW;
@@ -377,6 +394,12 @@ export class WebGlVideoUpscaler {
       return false;
     }
 
+    if (this._performanceFallback) {
+      this.onFallback?.('WEBGL_TOO_SLOW');
+      this.stop();
+      return false;
+    }
+
     if (!this.initGl()) {
       this.onFallback?.('WEBGL_UNSUPPORTED');
       this.stop();
@@ -385,13 +408,83 @@ export class WebGlVideoUpscaler {
 
     this._tainted = false;
     this._frameErrors = 0;
+    this._slowFrameStreak = 0;
+    this._renderedFrames = 0;
+    this._lastFrameCount = -1;
+    this._watchdogStallSince = 0;
+    this._watchdogLastRendered = 0;
+    this._watchdogLastVideoTime = this.video?.currentTime || -1;
+    this._watchdogLastFrameCount = this._getVideoFrameCounter();
     this.active = true;
 
     if (forceRender) {
       this.renderFrame(true);
     }
+    this._startWatchdog();
     this._scheduleNextFrame();
     return true;
+  }
+
+  _startWatchdog() {
+    this._stopWatchdog();
+    if (typeof setInterval === 'function') {
+      this._watchdogTimer = setInterval(() => this._checkFreezeWatchdog(), 1000);
+    }
+  }
+
+  _stopWatchdog() {
+    if (this._watchdogTimer !== null && typeof clearInterval === 'function') {
+      clearInterval(this._watchdogTimer);
+      this._watchdogTimer = null;
+    }
+  }
+
+  _checkFreezeWatchdog(now = Date.now()) {
+    if (!this.active || !this.video || this.video.paused || this.video.ended) {
+      this._watchdogStallSince = 0;
+      this._watchdogLastRendered = this._renderedFrames;
+      this._watchdogLastVideoTime = this.video?.currentTime || 0;
+      this._watchdogLastFrameCount = this._getVideoFrameCounter();
+      return false;
+    }
+
+    const readyState = this.video.readyState || 0;
+    const curTime = this.video.currentTime || 0;
+    const frameCount = this._getVideoFrameCounter();
+
+    // Case A: video clock advancing while WebGL canvas stopped rendering new frames
+    if (
+      readyState >= 2 &&
+      this._watchdogLastVideoTime >= 0 &&
+      (curTime - this._watchdogLastVideoTime) >= 0.35 &&
+      this._renderedFrames === this._watchdogLastRendered
+    ) {
+      this.stop();
+      this.onFallback?.('WEBGL_FROZEN');
+      return true;
+    }
+
+    // Case B: buffered video decoder stalled while WebGL is active
+    if (readyState >= 3) {
+      const timeMoved = this._watchdogLastVideoTime < 0 || Math.abs(curTime - this._watchdogLastVideoTime) >= 0.02;
+      const framesMoved = frameCount >= 0 && this._watchdogLastFrameCount >= 0 && frameCount !== this._watchdogLastFrameCount;
+      if (timeMoved || framesMoved) {
+        this._watchdogStallSince = 0;
+      } else if (this._watchdogStallSince === 0) {
+        this._watchdogStallSince = now;
+      } else if ((now - this._watchdogStallSince) >= 2500) {
+        this.stop();
+        this.onFallback?.('WEBGL_FROZEN');
+        return true;
+      }
+    } else {
+      this._watchdogStallSince = 0;
+    }
+
+    this._watchdogLastRendered = this._renderedFrames;
+    this._watchdogLastVideoTime = curTime;
+    this._watchdogLastFrameCount = frameCount;
+    return false;
   }
 
   _cancelScheduledFrames() {
@@ -399,24 +492,17 @@ export class WebGlVideoUpscaler {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
     }
-    if (this._rvfcId !== null && this.video && typeof this.video.cancelVideoFrameCallback === 'function') {
-      try { this.video.cancelVideoFrameCallback(this._rvfcId); } catch {}
-      this._rvfcId = null;
-    }
+    this._stopWatchdog();
   }
 
   _scheduleNextFrame() {
     if (!this.active) return;
-    this._cancelScheduledFrames();
+    if (this._rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
 
-    if (this.video && typeof this.video.requestVideoFrameCallback === 'function' && !this.video.paused) {
-      this._rvfcId = this.video.requestVideoFrameCallback(() => {
-        this._rvfcId = null;
-        if (!this.active) return;
-        this.renderFrame(false);
-        this._scheduleNextFrame();
-      });
-    } else if (typeof requestAnimationFrame === 'function') {
+    if (typeof requestAnimationFrame === 'function') {
       this._rafId = requestAnimationFrame(() => {
         this._rafId = null;
         if (!this.active) return;
@@ -434,13 +520,23 @@ export class WebGlVideoUpscaler {
     if (readyState < 2 || vw <= 0 || vh <= 0) return false;
 
     const currentTime = this.video.currentTime || 0;
-    if (!force && this.hasRenderedFrame && this.video.paused && currentTime === this._lastVideoTime && this._lastRenderedPresetId === this.preset.id) {
+    const frameCount = this._getVideoFrameCounter();
+    if (
+      !force &&
+      this.hasRenderedFrame &&
+      this._lastRenderedPresetId === this.preset.id &&
+      currentTime === this._lastVideoTime &&
+      (frameCount < 0 || frameCount === this._lastFrameCount)
+    ) {
       return true;
     }
 
     try {
       const gl = this.gl;
       if (gl.isContextLost?.()) return false;
+
+      const hasPerf = typeof performance !== 'undefined' && typeof performance.now === 'function';
+      const t0 = (!force && hasPerf) ? performance.now() : 0;
 
       this._resizeCanvasIfNeeded(vw, vh);
       gl.useProgram(this.program);
@@ -454,10 +550,20 @@ export class WebGlVideoUpscaler {
       gl.uniform1f(this.uniforms.sharpness, cfg.sharpness);
       gl.uniform1f(this.uniforms.detailGain, cfg.detailGain);
       gl.uniform1f(this.uniforms.deblock, cfg.deblock);
-      gl.uniform1f(this.uniforms.contrast, cfg.contrast);
       gl.uniform1f(this.uniforms.vibrance, cfg.vibrance);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      this._renderedFrames++;
+      if ((this._renderedFrames <= 3 || this._renderedFrames % 60 === 0) && typeof gl.getError === 'function') {
+        const glErr = gl.getError();
+        const noErr = typeof gl.NO_ERROR === 'number' ? gl.NO_ERROR : 0;
+        if (glErr !== noErr && glErr !== undefined) {
+          this.stop();
+          this.onFallback?.('WEBGL_GL_ERROR');
+          return false;
+        }
+      }
 
       if (!this.hasRenderedFrame) {
         this.hasRenderedFrame = true;
@@ -465,8 +571,29 @@ export class WebGlVideoUpscaler {
         this.container?.classList?.add('webgl-upscale-active');
       }
       this._lastVideoTime = currentTime;
+      this._lastFrameCount = frameCount;
       this._lastRenderedPresetId = this.preset.id;
       this._frameErrors = 0;
+
+      if (!force && hasPerf) {
+        const dt = performance.now() - t0;
+        if (dt > 16) {
+          this._slowFrameStreak++;
+          if (this._slowFrameStreak >= 12) {
+            if (this._resolutionScale > 0.75) {
+              this._resolutionScale = 0.75;
+              this._slowFrameStreak = 0;
+            } else {
+              this._performanceFallback = true;
+              this.stop();
+              this.onFallback?.('WEBGL_TOO_SLOW');
+              return false;
+            }
+          }
+        } else {
+          this._slowFrameStreak = Math.max(0, this._slowFrameStreak - 1);
+        }
+      }
       return true;
     } catch (err) {
       const errName = String(err?.name || '');
@@ -489,6 +616,12 @@ export class WebGlVideoUpscaler {
   stop() {
     this.active = false;
     this.hasRenderedFrame = false;
+    this._renderedFrames = 0;
+    this._lastFrameCount = -1;
+    this._watchdogStallSince = 0;
+    this._watchdogLastRendered = 0;
+    this._watchdogLastVideoTime = -1;
+    this._watchdogLastFrameCount = -1;
     this._cancelScheduledFrames();
     this.canvas?.classList?.add('hidden');
     this.container?.classList?.remove('webgl-upscale-active');
@@ -588,6 +721,7 @@ export class VideoPlayerController {
     this._suppressVideoError = false;
     this._vlcFallbackTried = false;
     this._webglCorsBlocked = false;
+    this._webglHardwareBlocked = false;
     this.autoReconnect = true;
     this.autoReconnectMaxRetries = 0; // 0 = infinito (∞)
     this._reconnectAttempts = 0;
@@ -1705,14 +1839,7 @@ export class VideoPlayerController {
       videoEl.classList?.add(preset.cssClass);
       videoEl.setAttribute?.('data-image-boost', norm);
       if (videoEl.style) {
-        if (norm === 'off') {
-          videoEl.style.filter = '';
-        } else {
-          // Safari/WKWebView ignores/drops SVG url(#...) filters on GPU <video> layers
-          videoEl.style.filter = this._isSafariWebKitEngine()
-            ? preset.cssFilter.replace(/url\([^)]+\)\s*/g, '').trim()
-            : preset.cssFilter;
-        }
+        videoEl.style.filter = norm === 'off' ? '' : preset.cssFilter;
       }
     }
   }
@@ -1727,7 +1854,8 @@ export class VideoPlayerController {
       !this.isStopped &&
       !isAndroid &&
       !isVlc &&
-      !this._webglCorsBlocked
+      !this._webglCorsBlocked &&
+      !this._webglHardwareBlocked
     );
     if (!shouldRun) {
       this.webglUpscaler.stop();
@@ -1737,11 +1865,16 @@ export class VideoPlayerController {
   }
 
   _handleWebGlFallback(reason = '') {
-    if (reason === 'CORS_TAINTED' || reason === 'WEBGL_UNSUPPORTED') {
+    if (reason === 'CORS_TAINTED' || reason === 'WEBGL_FROZEN' || reason === 'WEBGL_GL_ERROR') {
       this._webglCorsBlocked = true;
+    } else if (reason === 'WEBGL_UNSUPPORTED' || reason === 'WEBGL_TOO_SLOW') {
+      this._webglHardwareBlocked = true;
     }
     this.webglUpscaler?.stop?.();
     this._applyVideoElementBoost(this.video, this.imageBoost);
+    if (reason === 'WEBGL_FROZEN' && this.video && !this.video.paused && !this.isStopped && (this.video.readyState || 0) >= 2) {
+      this.video.play?.()?.catch?.(() => {});
+    }
   }
 
   setImageBoost(mode) {
