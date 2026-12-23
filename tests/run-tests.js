@@ -134,7 +134,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 303, `Esperado exatamente 303 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 306, `Esperado exatamente 306 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -1217,7 +1217,10 @@ await test('Histórico limitado e limpeza, Teste de Velocidade real e Update ape
 
   assert.match(html, /id="settings-history-limit-select"/);
   assert.match(html, /id="btn-clear-history"/);
-  assert.equal(html.includes('id="update-toast"'), false, 'Não deve renderizar popup flutuante de atualização');
+  assert.match(html, /id="update-toast"[^>]*popover="manual"/, 'Deve renderizar toast persistente de atualização com popover="manual"');
+  assert.match(html, /id="btn-toast-update"/);
+  assert.match(html, /id="btn-toast-dismiss"/);
+  assert.match(html, /id="btn-toast-close"/);
   assert.match(appJs, /runFreeSpeedTest\(/);
   assert.match(appJs, /notifyHostUpdateAvailable\(/);
   assert.match(mainFormCs, /DispatchPendingUpdateNotification/);
@@ -5120,6 +5123,404 @@ await test('Player e EPG sobem sem #category-nav-bar, travam altura no viewport 
   assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\);[\s\S]*?overflow:\s*hidden;/);
   assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*grid-row:\s*1;/);
   assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*grid-row:\s*1;[^}]*height:\s*100%;/);
+});
+
+console.log('\n--- 38. Testes de Notificação de Atualização na Tela (Toast + Centro de Notificações) ---');
+
+await test('Toast de atualização na tela segue padrões acessíveis, adia sobre modais, deduplica e mantém registro no centro de notificações', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // Estrutura HTML acessível e Popover manual
+  assert.match(html, /id="toast-region"[^>]*role="region"/);
+  assert.match(html, /id="toast-live-region"[^>]*aria-live="polite"/);
+  assert.match(html, /id="update-toast"[^>]*popover="manual"/);
+  assert.match(html, /id="btn-toast-close"[^>]*popovertargetaction="hide"/);
+  assert.match(html, /id="btn-toast-update"/);
+  assert.match(html, /id="btn-toast-dismiss"/);
+
+  // CSS moderno com fallback e reduced motion
+  assert.match(css, /\.update-toast:is\(:popover-open,\s*\.is-open\)/);
+  assert.match(css, /transition-behavior:\s*allow-discrete;/);
+  assert.match(css, /@starting-style\s*\{[\s\S]*?\.update-toast:is\(:popover-open,\s*\.is-open\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.update-toast\s*\{[^}]*transform:\s*none\s*!important;/);
+
+  // Sincronização de assets Android
+  for (const rel of ['index.html', 'css/style.css', 'js/localization.js', 'js/app.js']) {
+    const webFile = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidFile = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidFile, webFile, `Asset Android ${rel} deve estar sincronizado com src/web/${rel}`);
+  }
+
+  // Extrai métodos reais do FluiStreamApp para validar o fluxo em runtime
+  const extractMethod = (name) => {
+    const marker = `\n  ${name}(`;
+    const idx = appJs.indexOf(marker);
+    assert.ok(idx >= 0, `Método ${name} não encontrado em app.js`);
+    const start = idx + 1;
+    let parenDepth = 0;
+    let braceStart = -1;
+    for (let i = appJs.indexOf('(', start); i < appJs.length; i++) {
+      if (appJs[i] === '(') parenDepth++;
+      else if (appJs[i] === ')') {
+        parenDepth--;
+        if (parenDepth === 0) {
+          braceStart = appJs.indexOf('{', i + 1);
+          break;
+        }
+      }
+    }
+    assert.ok(braceStart >= 0, `Corpo do método ${name} não encontrado`);
+    let depth = 0;
+    for (let i = braceStart; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave de fechamento não encontrada para ${name}`);
+  };
+
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...cls) => cls.forEach(c => set.add(c)),
+      remove: (...cls) => cls.forEach(c => set.delete(c)),
+      contains: (c) => set.has(c)
+    };
+  };
+
+  let modalOpen = false;
+  const announcements = [];
+  const notifications = [];
+  const triggeredUpdates = [];
+  const fakeLocalStorage = {
+    data: new Map(),
+    getItem: (k) => fakeLocalStorage.data.get(k) ?? null,
+    setItem: (k, v) => fakeLocalStorage.data.set(k, String(v))
+  };
+
+  let popoverOpen = false;
+  const toastEl = {
+    classList: makeClassList(['hidden']),
+    showPopover: () => { popoverOpen = true; },
+    hidePopover: () => { popoverOpen = false; },
+    matches: (sel) => sel === ':popover-open' && popoverOpen,
+    contains: () => false
+  };
+  const loadingEl = { classList: makeClassList(['hidden']) };
+  const liveRegionEl = { textContent: '' };
+  const titleEl = { textContent: '' };
+  const descEl = { textContent: '' };
+  const promptEl = { textContent: '' };
+
+  const mockDoc = {
+    activeElement: null,
+    ariaNotify: (msg) => announcements.push(msg),
+    querySelector: (sel) => (modalOpen && sel.includes('modal-backdrop')) ? {} : null
+  };
+  const mockStorage = {
+    getNotifications: () => notifications,
+    addNotification: (n) => notifications.unshift(n)
+  };
+  const mockI18n = {
+    get: (key, params = {}) => i18n.get(key, params)
+  };
+
+  const ToastTestApp = vm.runInNewContext(`(class ToastTestApp {
+    constructor() {
+      this.activeScreen = 'home';
+      this._activeUpdateToastInfo = null;
+      this._pendingUpdateToastInfo = null;
+      this._dismissedUpdateVersion = null;
+      this._updateToastReturnFocus = null;
+      this._lastNonToastFocus = null;
+      this._updateToastFlushTimer = null;
+      this._hidingUpdateToast = false;
+      this.dom = {
+        updateToast: toastEl,
+        updateToastTitle: titleEl,
+        updateToastDesc: descEl,
+        updateToastPrompt: promptEl,
+        toastLiveRegion: liveRegionEl,
+        profileLoadingScreen: loadingEl
+      };
+    }
+    updateNotificationBadge() {}
+    renderNotifications() {}
+    addAppNotification(type, title, message, meta = null) {
+      storage.addNotification({ type, title, message, meta, read: false });
+    }
+    triggerAppUpdate(info) {
+      triggeredUpdates.push(info);
+    }
+    ${extractMethod('_normalizeUpdateInfo')}
+    ${extractMethod('isUpdateToastVisible')}
+    ${extractMethod('isUpdateToastSuppressed')}
+    ${extractMethod('renderUpdateToastContent')}
+    ${extractMethod('announceUpdateToast')}
+    ${extractMethod('showUpdateToast')}
+    ${extractMethod('dismissUpdateToast')}
+    ${extractMethod('flushPendingUpdateToast')}
+    ${extractMethod('addUpdateNotification')}
+    ${extractMethod('notifyHostUpdateAvailable')}
+  })`, {
+    document: mockDoc,
+    localStorage: fakeLocalStorage,
+    storage: mockStorage,
+    i18n: mockI18n,
+    getCurrentVersion: () => '1.2.0',
+    toastEl,
+    titleEl,
+    descEl,
+    promptEl,
+    liveRegionEl,
+    loadingEl,
+    triggeredUpdates
+  });
+
+  const app = new ToastTestApp();
+
+  // 1. Nova versão descoberta com app livre: adiciona no sino E exibe toast na tela
+  app.addUpdateNotification({
+    latestVersion: 'v1.3.0',
+    currentVersion: '1.2.0',
+    apkDownloadUrl: 'https://example.com/app.apk'
+  });
+  assert.equal(notifications.length, 1);
+  assert.equal(app.isUpdateToastVisible(), true);
+  assert.equal(popoverOpen, true);
+  assert.ok(descEl.textContent.includes('1.3.0'));
+  assert.ok(promptEl.textContent.length > 0);
+  assert.equal(announcements.length, 1);
+
+  // 2. Notificação duplicada da mesma versão mescla metadados sem duplicar sino nem re-anunciar
+  app.notifyHostUpdateAvailable('1.3.0', 'https://example.com/app.zip', 'Notas');
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].meta.downloadUrl, 'https://example.com/app.zip');
+  assert.equal(notifications[0].meta.apkDownloadUrl, 'https://example.com/app.apk');
+  assert.equal(announcements.length, 1);
+
+  // 3. Dispensar ("Lembrar Depois") fecha toast e suprime reexibição automática, mantendo sino
+  app.dismissUpdateToast({ rememberDismissal: true });
+  assert.equal(app.isUpdateToastVisible(), false);
+  assert.equal(popoverOpen, false);
+  assert.equal(notifications.length, 1);
+  app.addUpdateNotification({ latestVersion: '1.3.0', currentVersion: '1.2.0' });
+  assert.equal(app.isUpdateToastVisible(), false);
+
+  // 4. Verificação manual (forceToast: true) reexibe o toast
+  app.addUpdateNotification({ latestVersion: '1.3.0', currentVersion: '1.2.0' }, { showToast: true, forceToast: true });
+  assert.equal(app.isUpdateToastVisible(), true);
+  assert.equal(announcements.length, 2);
+
+  // 5. Quando modal ou tela de loading está aberta, toast é adiado e exibido após fechar
+  app.dismissUpdateToast({ rememberDismissal: false });
+  modalOpen = true;
+  app.addUpdateNotification({ latestVersion: '1.4.0', currentVersion: '1.2.0', downloadUrl: 'https://example.com/14.zip' });
+  assert.equal(notifications.length, 2);
+  assert.equal(app.isUpdateToastVisible(), false);
+  assert.equal(app._pendingUpdateToastInfo?.latestVersion, '1.4.0');
+  modalOpen = false;
+  loadingEl.classList.remove('hidden');
+  app.flushPendingUpdateToast();
+  assert.equal(app.isUpdateToastVisible(), false);
+  loadingEl.classList.add('hidden');
+  app.flushPendingUpdateToast();
+  assert.equal(app.isUpdateToastVisible(), true);
+  assert.ok(descEl.textContent.includes('1.4.0'));
+
+  // 6. Ação "Baixar Agora" fecha o toast, dispara triggerAppUpdate e mantém histórico no sino
+  const pendingInfo = app._activeUpdateToastInfo;
+  app.dismissUpdateToast({ rememberDismissal: true });
+  app.triggerAppUpdate(pendingInfo);
+  assert.equal(app.isUpdateToastVisible(), false);
+  assert.equal(triggeredUpdates.length, 1);
+  assert.equal(triggeredUpdates[0].downloadUrl, 'https://example.com/14.zip');
+  assert.equal(notifications.length, 2);
+});
+
+await test('Toast de atualização é alcançável e navegável pelo controle remoto (TV D-Pad)', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  const extractMethod = (name) => {
+    const marker = `\n  ${name}(`;
+    const idx = appJs.indexOf(marker);
+    assert.ok(idx >= 0, `Método ${name} não encontrado em app.js`);
+    const start = idx + 1;
+    let parenDepth = 0;
+    let braceStart = -1;
+    for (let i = appJs.indexOf('(', start); i < appJs.length; i++) {
+      if (appJs[i] === '(') parenDepth++;
+      else if (appJs[i] === ')') {
+        parenDepth--;
+        if (parenDepth === 0) {
+          braceStart = appJs.indexOf('{', i + 1);
+          break;
+        }
+      }
+    }
+    assert.ok(braceStart >= 0, `Corpo do método ${name} não encontrado`);
+    let depth = 0;
+    for (let i = braceStart; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave de fechamento não encontrada para ${name}`);
+  };
+
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (...cls) => cls.forEach(c => set.add(c)),
+      remove: (...cls) => cls.forEach(c => set.delete(c)),
+      contains: (c) => set.has(c)
+    };
+  };
+
+  let mockDoc;
+  const makeEl = (id, rect = { left: 100, top: 100, right: 200, bottom: 140, width: 100, height: 40 }) => {
+    const el = {
+      id,
+      disabled: false,
+      isConnected: true,
+      offsetWidth: rect.width,
+      classList: makeClassList(),
+      focus: () => { mockDoc.activeElement = el; },
+      scrollIntoView: () => {},
+      closest: () => null,
+      matches: () => true,
+      getBoundingClientRect: () => rect,
+      contains: (other) => other === el
+    };
+    return el;
+  };
+
+  const bgBtn = makeEl('bg-card');
+  const btnUpdate = makeEl('btn-toast-update', { left: 900, top: 650, right: 1020, bottom: 690, width: 120, height: 40 });
+  const btnDismiss = makeEl('btn-toast-dismiss', { left: 760, top: 650, right: 890, bottom: 690, width: 130, height: 40 });
+  const btnClose = makeEl('btn-toast-close', { left: 990, top: 580, right: 1020, bottom: 610, width: 30, height: 30 });
+  const toastButtons = new Set([btnUpdate, btnDismiss, btnClose]);
+  const toastEl = {
+    classList: makeClassList(['hidden']),
+    showPopover: () => {},
+    hidePopover: () => {},
+    matches: () => false,
+    contains: (el) => toastButtons.has(el)
+  };
+  const bodyEl = {
+    contains: () => true,
+    querySelectorAll: () => [bgBtn]
+  };
+  let tvMode = true;
+  let ensureFocusCalls = 0;
+
+  mockDoc = {
+    body: bodyEl,
+    activeElement: bgBtn,
+    ariaNotify: () => {},
+    querySelector: () => null,
+    getElementById: (id) => (id === 'main-layout' ? bodyEl : null)
+  };
+
+  const RemoteToastApp = vm.runInNewContext(`(class RemoteToastApp {
+    constructor() {
+      this.activeScreen = 'home';
+      this._activeUpdateToastInfo = null;
+      this._pendingUpdateToastInfo = null;
+      this._dismissedUpdateVersion = null;
+      this._updateToastReturnFocus = null;
+      this._lastNonToastFocus = null;
+      this._hidingUpdateToast = false;
+      this.dom = {
+        updateToast: toastEl,
+        updateToastTitle: { textContent: '' },
+        updateToastDesc: { textContent: '' },
+        updateToastPrompt: { textContent: '' },
+        toastLiveRegion: { textContent: '' },
+        btnToastUpdate: btnUpdate,
+        btnToastDismiss: btnDismiss,
+        btnToastClose: btnClose,
+        seasonsPopup: null,
+        playerToolsMenu: null,
+        profileLoadingScreen: null
+      };
+    }
+    _isTvNavigationMode() { return getTvMode(); }
+    _isTextEntryElement() { return false; }
+    isPlayerFullscreen() { return false; }
+    _ensureScreenFocus() { onEnsureFocus(); }
+    ${extractMethod('_normalizeUpdateInfo')}
+    ${extractMethod('isUpdateToastVisible')}
+    ${extractMethod('isUpdateToastSuppressed')}
+    ${extractMethod('renderUpdateToastContent')}
+    ${extractMethod('announceUpdateToast')}
+    ${extractMethod('showUpdateToast')}
+    ${extractMethod('dismissUpdateToast')}
+    ${extractMethod('moveSpatialFocus')}
+  })`, {
+    document: mockDoc,
+    i18n: { get: (k, p = {}) => i18n.get(k, p) },
+    getCurrentVersion: () => '1.2.0',
+    toastEl,
+    btnUpdate,
+    btnDismiss,
+    btnClose,
+    getTvMode: () => tvMode,
+    onEnsureFocus: () => { ensureFocusCalls++; }
+  });
+
+  const app = new RemoteToastApp();
+
+  // 1. Em modo TV, showUpdateToast move o foco para btn-toast-update e salva bgBtn
+  app.showUpdateToast({ latestVersion: '1.5.0', currentVersion: '1.2.0' });
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  assert.equal(app._updateToastReturnFocus, bgBtn);
+
+  // 2. Navegação D-Pad determinística dentro do toast
+  assert.equal(app.moveSpatialFocus('ArrowLeft', false), true);
+  assert.equal(mockDoc.activeElement, btnDismiss);
+  assert.equal(app.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  assert.equal(app.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(mockDoc.activeElement, btnClose);
+  assert.equal(app.moveSpatialFocus('ArrowDown', false), true);
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  // Sair para cima a partir do botão fechar restaura foco para bgBtn
+  assert.equal(app.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(mockDoc.activeElement, btnClose);
+  assert.equal(app.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(mockDoc.activeElement, bgBtn);
+
+  // 3. Entrada por borda (ArrowDown / ArrowRight sem outro candidato no fundo) entra no toast
+  assert.equal(app.moveSpatialFocus('ArrowDown', false), true);
+  assert.equal(mockDoc.activeElement, btnUpdate);
+  mockDoc.activeElement = bgBtn;
+  assert.equal(app.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(mockDoc.activeElement, btnDismiss);
+
+  // 4. Fechar toast enquanto focado restaura bgBtn
+  app.dismissUpdateToast({ rememberDismissal: true });
+  assert.equal(mockDoc.activeElement, bgBtn);
+
+  // 5. Fallback para _ensureScreenFocus quando não há elemento anterior conectado
+  tvMode = false;
+  app._lastNonToastFocus = null;
+  mockDoc.activeElement = mockDoc.body;
+  app.showUpdateToast({ latestVersion: '1.6.0', currentVersion: '1.2.0' }, { force: true });
+  assert.equal(mockDoc.activeElement, mockDoc.body); // modo desktop não rouba foco
+  mockDoc.activeElement = btnUpdate;
+  app.dismissUpdateToast({ rememberDismissal: true });
+  assert.equal(ensureFocusCalls, 1);
 });
 
 console.log(`\n========================================`);

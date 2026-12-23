@@ -152,6 +152,9 @@ export const translations = {
     updateNotificationBody: 'O FluiStream v{latest} já está disponível (sua versão: v{current}).',
     btnUpdateNow: 'Atualizar Agora',
     btnRemindLater: 'Lembrar Depois',
+    updateToastPrompt: 'Deseja baixar a nova versão agora?',
+    btnDownloadUpdate: 'Baixar Agora',
+    updateToastActionsAvailable: 'Ações disponíveis.',
     updateDownloading: 'Baixando atualização...',
     updateCompleteRestart: 'Atualização concluída. Reiniciando...',
     btnCheckUpdates: 'Verificar Atualizações',
@@ -457,6 +460,9 @@ export const translations = {
     updateNotificationBody: 'FluiStream v{latest} is now available (your version: v{current}).',
     btnUpdateNow: 'Update Now',
     btnRemindLater: 'Remind Later',
+    updateToastPrompt: 'Would you like to download the new version now?',
+    btnDownloadUpdate: 'Download Now',
+    updateToastActionsAvailable: 'Actions available.',
     updateDownloading: 'Downloading update...',
     updateCompleteRestart: 'Update complete. Restarting...',
     btnCheckUpdates: 'Check for Updates',
@@ -762,6 +768,9 @@ export const translations = {
     updateNotificationBody: 'FluiStream v{latest} ya está disponible (su versión: v{current}).',
     btnUpdateNow: 'Actualizar Ahora',
     btnRemindLater: 'Recordar Más Tarde',
+    updateToastPrompt: '¿Desea descargar la nueva versión ahora?',
+    btnDownloadUpdate: 'Descargar Ahora',
+    updateToastActionsAvailable: 'Acciones disponibles.',
     updateDownloading: 'Descargando actualización...',
     updateCompleteRestart: 'Actualización completada. Reiniciando...',
     btnCheckUpdates: 'Buscar Actualizaciones',
@@ -1019,6 +1028,14 @@ class LocalizationManager {
       const key = el.getAttribute('data-i18n-title');
       if (key) {
         el.setAttribute('title', this.get(key));
+      }
+    });
+
+    const ariaLabels = root.querySelectorAll('[data-i18n-aria-label]');
+    ariaLabels.forEach(el => {
+      const key = el.getAttribute('data-i18n-aria-label');
+      if (key) {
+        el.setAttribute('aria-label', this.get(key));
       }
     });
   }

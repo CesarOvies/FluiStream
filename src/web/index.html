@@ -1262,6 +1262,29 @@
     </div>
   </div>
 
+  <!-- Região de Notificações na Tela (Modern Web Guidance: persistent-toast-notifications) -->
+  <div id="toast-region" class="toast-region" role="region" data-i18n-aria-label="notificationsTitle" aria-label="Notificações">
+    <p class="visually-hidden" data-i18n="notificationsTitle">Notificações</p>
+    <div id="toast-live-region" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <aside id="update-toast" class="update-toast hidden" popover="manual" aria-labelledby="update-toast-title" aria-describedby="update-toast-desc update-toast-prompt">
+      <div class="update-toast-content">
+        <div class="update-toast-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </div>
+        <div class="update-toast-text">
+          <h4 id="update-toast-title" class="update-toast-title" data-i18n="updateNotificationTitle">Nova Versão Disponível!</h4>
+          <p id="update-toast-desc" class="update-toast-desc"></p>
+          <p id="update-toast-prompt" class="update-toast-prompt" data-i18n="updateToastPrompt">Deseja baixar a nova versão agora?</p>
+        </div>
+        <button type="button" class="update-toast-close" id="btn-toast-close" popovertarget="update-toast" popovertargetaction="hide" data-i18n-aria-label="btnClose" data-i18n-title="btnClose" aria-label="Fechar" title="Fechar">&times;</button>
+      </div>
+      <div class="update-toast-actions">
+        <button type="button" class="btn-secondary" id="btn-toast-dismiss" data-i18n="btnRemindLater">Lembrar Depois</button>
+        <button type="button" class="btn-amber" id="btn-toast-update" data-i18n="btnDownloadUpdate">Baixar Agora</button>
+      </div>
+    </aside>
+  </div>
+
   <!-- Tela de Carregamento de Perfil -->
   <div id="profile-loading-screen" class="profile-loading-screen hidden" aria-live="polite" role="status">
     <div class="profile-loading-card">
