@@ -1483,10 +1483,18 @@ body.desktop-fullscreen .player-wrapper .video-upscale-canvas,
 .player-wrapper:-webkit-full-screen video.aspect-16-9,
 body.desktop-fullscreen .player-wrapper video.aspect-16-9,
 .player-wrapper.is-fullscreen video.aspect-16-9,
+.player-wrapper:fullscreen .video-upscale-canvas.aspect-16-9,
+.player-wrapper:-webkit-full-screen .video-upscale-canvas.aspect-16-9,
+body.desktop-fullscreen .player-wrapper .video-upscale-canvas.aspect-16-9,
+.player-wrapper.is-fullscreen .video-upscale-canvas.aspect-16-9,
 .player-wrapper:fullscreen video.aspect-4-3,
 .player-wrapper:-webkit-full-screen video.aspect-4-3,
 body.desktop-fullscreen .player-wrapper video.aspect-4-3,
-.player-wrapper.is-fullscreen video.aspect-4-3 {
+.player-wrapper.is-fullscreen video.aspect-4-3,
+.player-wrapper:fullscreen .video-upscale-canvas.aspect-4-3,
+.player-wrapper:-webkit-full-screen .video-upscale-canvas.aspect-4-3,
+body.desktop-fullscreen .player-wrapper .video-upscale-canvas.aspect-4-3,
+.player-wrapper.is-fullscreen .video-upscale-canvas.aspect-4-3 {
   width: auto !important;
   max-width: 100% !important;
   height: 100% !important;
@@ -1696,7 +1704,6 @@ body.desktop-mini-pip .player-wrapper {
 
 #player-wrapper.webgl-upscale-active #main-video {
   filter: none !important;
-  opacity: 0;
 }
 
 .player-boost-osd {
@@ -1776,7 +1783,7 @@ body.desktop-mini-pip .player-wrapper {
 .multiscreen-slot video.boost-ultra-2k {
   will-change: filter;
   transform: translateZ(0);
-  filter: contrast(1.06) saturate(1.08);
+  filter: contrast(1.07) saturate(1.09);
 }
 
 .player-meta-bar {

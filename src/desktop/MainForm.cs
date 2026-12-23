@@ -893,14 +893,8 @@ public partial class MainForm : Form
         switch (NormalizeImageBoostMode(boostMode))
         {
             case "hd_plus":
-                media.AddOption(":video-filter=sharpen:adjust");
-                media.AddOption(":sharpen-sigma=0.18");
-                media.AddOption(":d3d11-upscaling=super");
-                break;
             case "ultra_2k":
-                media.AddOption(":video-filter=sharpen:postproc:adjust");
-                media.AddOption(":sharpen-sigma=0.32");
-                media.AddOption(":postproc-q=4");
+                // Zero-copy D3D11 hardware scaling only; avoid CPU sharpen/postproc filters that break D3D11VA
                 media.AddOption(":d3d11-upscaling=super");
                 break;
         }
@@ -913,8 +907,8 @@ public partial class MainForm : Form
         {
             var (enable, contrast, saturation, brightness, gamma) = NormalizeImageBoostMode(boostMode) switch
             {
-                "hd_plus" => (1, 1.03f, 1.03f, 1.0f, 1.0f),
-                "ultra_2k" => (1, 1.05f, 1.05f, 1.0f, 1.0f),
+                "hd_plus" => (1, 1.04f, 1.05f, 1.0f, 1.0f),
+                "ultra_2k" => (1, 1.07f, 1.09f, 1.0f, 1.0f),
                 _ => (0, 1.0f, 1.0f, 1.0f, 1.0f)
             };
             player.SetAdjustInt(VideoAdjustOption.Enable, enable);
