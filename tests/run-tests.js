@@ -1283,7 +1283,7 @@ await test('Layout Mobile Portrait/Landscape e Insets Android evitam barras pres
 
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /id="sidebar-backdrop"/);
-  assert.match(html, /aria-controls="split-sidebar"/);
+  assert.match(html, /id="split-sidebar"/);
 
   assert.match(appJs, /setMobileSidebarOpen\(/);
   assert.match(appJs, /minViewportSide <= 900/);
@@ -1362,25 +1362,35 @@ await test('Vídeo permanece fixado no fundo sob categorias/modais/header e só 
   }
 });
 
-await test('Todos os botões Início (header, marca e barra de categorias) navegam para Home/Empty', () => {
+await test('Barra fixa Início removida e botão Voltar da sidebar (#btn-sidebar-home) navega para categorias/Home', () => {
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(__dirname, '..');
   const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const mainActivityKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
 
-  assert.match(html, /id="btn-back-categories"/);
-  assert.match(appJs, /btnBackCategories:\s*document\.getElementById\('btn-back-categories'\)/);
+  assert.equal(html.includes('id="category-nav-bar"'), false);
+  assert.equal(html.includes('id="btn-back-categories"'), false);
+  assert.equal(html.includes('id="btn-toggle-sidebar-mobile"'), false);
+  assert.match(html, /id="btn-sidebar-home"/);
+  assert.match(appJs, /btnSidebarHome:\s*document\.getElementById\('btn-sidebar-home'\)/);
   assert.match(appJs, /goHome\(\)\s*\{[\s\S]*this\.navigateToScreen\(this\.playlist\.items\.length > 0 \? 'home' : 'empty'\)/);
-  assert.match(appJs, /this\.dom\.btnBackCategories\.addEventListener\('click',\s*\(\)\s*=>\s*this\.goHome\(\)\)/);
+  assert.match(appJs, /this\.dom\.btnSidebarHome\.addEventListener\('click',[\s\S]*?this\.goHome\(\)/);
+  assert.match(appJs, /closePlayerAndReset\(\)\s*\{[\s\S]*?\|\|\s*this\.dom\.btnSidebarHome;/);
+  assert.equal(appJs.includes('btnBackCategories'), false);
+  assert.match(mainActivityKt, /getElementById\('btn-sidebar-home'\)/);
+  assert.equal(mainActivityKt.includes('btn-back-categories'), false);
 });
 
 await test('Layout fixo (categorias esquerda, player direita, EPG baixo) e 1-clique fullscreen em TV/Android', () => {
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(__dirname, '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
   const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
 
-  assert.match(css, /#btn-toggle-sidebar-mobile,\s*#btn-sidebar-close\s*\{\s*display:\s*none !important;/);
+  assert.equal(html.includes('id="btn-toggle-sidebar-mobile"'), false);
+  assert.match(css, /#btn-sidebar-close\s*\{\s*display:\s*none !important;/);
   assert.doesNotMatch(css, /\.split-pane-shell\s*\{\s*grid-template-columns:\s*1fr;/);
   assert.match(appJs, /isSingleClickFullscreenMode\(\)/);
   assert.match(appJs, /if \(this\.isSingleClickFullscreenMode\(\)\)\s*\{[\s\S]*this\.player\.toggleFullscreen\(\);/);
@@ -4955,6 +4965,40 @@ await test('Reconexão em oscilação desativa lowLatencyMode, trava maxLiveSync
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
   }
+});
+
+console.log('\n--- 37. Testes de Layout Player + EPG sem Barra Início Fixa ---');
+
+await test('Player e EPG sobem sem #category-nav-bar, travam altura no viewport sem corte e mantêm assets Android sincronizados', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js']) {
+    const webFile = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidFile = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidFile, webFile, `Asset Android ${rel} deve estar idêntico a src/web/${rel}`);
+  }
+
+  assert.equal(html.includes('category-nav-bar'), false);
+  assert.equal(css.includes('category-nav-bar'), false);
+  assert.equal(appJs.includes('category-nav-bar'), false);
+
+  // Base vertical-stack: altura travada + overflow hidden + player comprimível + EPG com scroll interno
+  assert.match(css, /\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 115px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-wrapper\s*\{[^}]*max-height:\s*clamp\(/);
+  assert.match(css, /\.player-epg-extended-list\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+
+  // Breakpoints <= 960px, <= 680px, max-height: 540px
+  assert.match(css, /@media \(max-width: 960px\), \(max-height: 540px\) and \(max-width: 1024px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 108px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+  assert.match(css, /@media \(max-width: 680px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 135px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+  assert.match(css, /@media \(max-height: 540px\) and \(max-width: 1024px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 78px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
+
+  // Desktop >= 1200px: linha única com player e EPG lado a lado ocupando 100% da altura
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\);[\s\S]*?overflow:\s*hidden;/);
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*grid-row:\s*1;/);
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*grid-row:\s*1;[^}]*height:\s*100%;/);
 });
 
 console.log(`\n========================================`);
