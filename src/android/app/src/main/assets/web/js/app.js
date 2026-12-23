@@ -198,8 +198,6 @@ class FluiStreamApp {
       splitSidebarTitle: document.getElementById('split-sidebar-title'),
       btnSidebarHome: document.getElementById('btn-sidebar-home'),
       btnSidebarClose: document.getElementById('btn-sidebar-close'),
-      btnToggleSidebarMobile: document.getElementById('btn-toggle-sidebar-mobile'),
-      btnBackCategories: document.getElementById('btn-back-categories'),
       sidebarCategorySearch: document.getElementById('sidebar-category-search'),
       sidebarItemsToolbar: document.getElementById('sidebar-items-toolbar'),
       btnSidebarClearHistory: document.getElementById('btn-sidebar-clear-history'),
@@ -853,9 +851,6 @@ class FluiStreamApp {
     const isOpen = Boolean(open);
     this.dom.splitSidebar?.classList.toggle('open-mobile', isOpen);
     this.dom.sidebarBackdrop?.classList.toggle('hidden', !isOpen);
-    if (this.dom.btnToggleSidebarMobile) {
-      this.dom.btnToggleSidebarMobile.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    }
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('mobile-drawer-open', isOpen);
     }
@@ -1206,9 +1201,6 @@ class FluiStreamApp {
     }
 
     // Split-Pane Sidebar & Browser
-    if (this.dom.btnBackCategories) {
-      this.dom.btnBackCategories.addEventListener('click', () => this.goHome());
-    }
     if (this.dom.btnSidebarHome) {
       this.dom.btnSidebarHome.addEventListener('click', () => {
         this.setMobileSidebarOpen(false);
@@ -1217,12 +1209,6 @@ class FluiStreamApp {
         } else {
           this.goHome();
         }
-      });
-    }
-    if (this.dom.btnToggleSidebarMobile) {
-      this.dom.btnToggleSidebarMobile.addEventListener('click', () => {
-        const isOpen = Boolean(this.dom.splitSidebar?.classList.contains('open-mobile'));
-        this.setMobileSidebarOpen(!isOpen);
       });
     }
     if (this.dom.sidebarBackdrop) {
@@ -2417,9 +2403,6 @@ class FluiStreamApp {
       '.sidebar-cat-btn',
       '.sidebar-item-row',
       '.split-sidebar-header button',
-      '.category-nav-bar button',
-      '.category-nav-bar input',
-      '.category-nav-bar select',
       '#btn-player-tools',
       '#player-tools-menu button',
       '#player-tools-menu select',
@@ -6635,7 +6618,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
   closePlayerAndReset() {
     this.stopPlayback();
     const fallbackTarget = this.dom.sidebarCategoryList?.querySelector('.sidebar-item-row, .sidebar-cat-btn')
-      || this.dom.btnBackCategories;
+      || this.dom.btnSidebarHome;
     setTimeout(() => fallbackTarget?.focus(), 20);
   }
 
