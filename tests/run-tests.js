@@ -2315,6 +2315,13 @@ await test('StorageService: shouldRefreshProfile, intervalo autoRefreshIntervalH
 
     svc.saveSettings({ autoRefresh: false, autoRefreshIntervalHours: 6 });
     const now = Date.UTC(2026, 0, 10, 12, 0, 0);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_file_off', type: 'm3u_file', updatedAt: new Date(now - 24 * 3600000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_missing_off', type: 'xtream' }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh_off', type: 'm3u_url', updatedAt: new Date(now - 2 * 3600000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_stale_off', type: 'xtream', updatedAt: new Date(now - 6 * 3600000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_very_stale_off', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 25 * 3600000 }, now), false);
+
+    svc.saveSettings({ autoRefresh: true, autoRefreshIntervalHours: 6 });
     assert.equal(svc.shouldRefreshProfile({ id: 'p_file', type: 'm3u_file', updatedAt: new Date(now - 24 * 3600000).toISOString() }, now), false);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_missing', type: 'xtream' }, now), true);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh', type: 'm3u_url', updatedAt: new Date(now - 2 * 3600000).toISOString() }, now), false);
@@ -2324,13 +2331,22 @@ await test('StorageService: shouldRefreshProfile, intervalo autoRefreshIntervalH
     assert.equal(svc.shouldRefreshProfile({ id: 'p_num_fresh', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 2 * 3600000 }, now), false);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_num_stale', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 25 * 3600000 }, now), true);
 
+    // Intervalo de 72h deve ser respeitado mesmo com autoRefresh: true
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_1m', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 60000 }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_2h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 2 * 3600000 }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_71h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 71 * 3600000 }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_72_72h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 72, playlistUpdatedAt: now - 72 * 3600000 }, now), true);
+
     // Configuração independente por perfil
-    svc.saveProfile({ id: 'prof_24h', name: 'Casa 24h', type: 'xtream', autoRefreshIntervalHours: 24, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
-    svc.saveProfile({ id: 'prof_6h', name: 'Sala 6h', type: 'm3u_url', autoRefreshIntervalHours: 6, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
+    svc.saveProfile({ id: 'prof_24h', name: 'Casa 24h', type: 'xtream', autoRefresh: true, autoRefreshIntervalHours: 24, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
+    svc.saveProfile({ id: 'prof_6h', name: 'Sala 6h', type: 'm3u_url', autoRefresh: true, autoRefreshIntervalHours: 6, updatedAt: now - 10 * 3600000, playlistUpdatedAt: now - 10 * 3600000 });
+    svc.saveProfile({ id: 'prof_off', name: 'Manual', type: 'xtream', autoRefresh: false, autoRefreshIntervalHours: 1, updatedAt: now - 100 * 3600000, playlistUpdatedAt: now - 100 * 3600000 });
     const saved24 = svc.getProfiles().find(p => p.id === 'prof_24h');
     const saved6 = svc.getProfiles().find(p => p.id === 'prof_6h');
+    const savedOff = svc.getProfiles().find(p => p.id === 'prof_off');
     assert.equal(svc.shouldRefreshProfile(saved24, now), false, 'Perfil 24h não deve recarregar com 10h');
     assert.equal(svc.shouldRefreshProfile(saved6, now), true, 'Perfil 6h deve recarregar com 10h');
+    assert.equal(svc.shouldRefreshProfile(savedOff, now), false, 'Perfil com autoRefresh=false não deve recarregar mesmo após 100h');
 
     svc.setActiveProfileId('prof_24h');
     assert.equal(svc.getSettings().autoRefreshIntervalHours, 24);
@@ -2344,7 +2360,8 @@ await test('StorageService: shouldRefreshProfile, intervalo autoRefreshIntervalH
     assert.equal(svc.shouldRefreshProfile(edited24, now), false);
 
     svc.saveSettings({ autoRefresh: true, autoRefreshIntervalHours: 12 });
-    assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh_auto', type: 'm3u_url', updatedAt: new Date(now - 60000).toISOString() }, now), true);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_fresh_auto', type: 'm3u_url', updatedAt: new Date(now - 60000).toISOString() }, now), false);
+    assert.equal(svc.shouldRefreshProfile({ id: 'p_stale_auto', type: 'm3u_url', updatedAt: new Date(now - 12 * 3600000).toISOString() }, now), true);
     assert.equal(svc.shouldRefreshProfile({ id: 'p_file_auto', type: 'm3u_file' }, now), false);
   });
 });
@@ -2630,6 +2647,37 @@ await test('Fast-path ao selecionar mesmo perfil dentro de 24h e controles de in
     assert.ok(translations[lang].autoRefreshIntervalLabel, `${lang} deve ter autoRefreshIntervalLabel`);
     assert.ok(translations[lang].autoRefreshIntervalHelp, `${lang} deve ter autoRefreshIntervalHelp`);
   }
+});
+
+await test('Regressão: autoRefresh=true com intervalo de 72h respeita janela em reentradas e mantém toggles sincronizados', async () => {
+  await withMockLocalStorage(async () => {
+    const svc = new StorageService();
+    const t0 = Date.UTC(2026, 11, 20, 12, 0, 0);
+    svc.saveProfile({
+      id: 'prof_72h',
+      name: 'Principal 72h',
+      type: 'xtream',
+      autoRefresh: true,
+      autoRefreshIntervalHours: 72,
+      updatedAt: t0,
+      playlistUpdatedAt: t0
+    });
+    svc.setActiveProfileId('prof_72h');
+    const prof = svc.getActiveProfile();
+
+    assert.equal(svc.shouldRefreshProfile(prof, t0 + 5 * 60000), false, 'Reentrada após 5min não deve atualizar');
+    assert.equal(svc.shouldRefreshProfile(prof, t0 + 3600000), false, 'Reentrada após 1h não deve atualizar');
+    assert.equal(svc.shouldRefreshProfile(prof, t0 + 72 * 3600000), true, 'Após 72h deve atualizar');
+  });
+
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const webHtml = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf-8');
+  const androidHtml = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/index.html'), 'utf-8');
+  assert.equal(androidHtml, webHtml, 'index.html Android deve estar sincronizado com src/web/index.html');
+  assert.match(webHtml, /id="settings-auto-refresh"[^>]*name="autoRefresh"/);
+  assert.match(webHtml, /id="chk-edit-auto-refresh"[^>]*name="editAutoRefresh"/);
+  assert.match(webHtml, /for="settings-auto-refresh"[\s\S]*?data-i18n="autoRefreshLabel"/);
+  assert.match(webHtml, /for="chk-edit-auto-refresh"[\s\S]*?data-i18n="autoRefreshLabel"/);
 });
 
 await test('Home Hub D-Pad alcança .btn-bento-refresh via ArrowDown, navega horizontalmente entre refreshes e preserva foco após atualizar', async () => {
