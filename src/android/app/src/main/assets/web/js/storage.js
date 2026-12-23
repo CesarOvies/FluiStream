@@ -659,8 +659,8 @@ export class StorageService {
       return false;
     }
     const cfg = this.getSettings();
-    const forceRefresh = profile.autoRefresh !== undefined ? Boolean(profile.autoRefresh) : Boolean(cfg.autoRefresh);
-    if (forceRefresh) return true;
+    const autoRefreshEnabled = profile.autoRefresh !== undefined ? Boolean(profile.autoRefresh) : Boolean(cfg.autoRefresh);
+    if (!autoRefreshEnabled) return false;
     const rawHours = profile.autoRefreshIntervalHours ?? cfg.autoRefreshIntervalHours ?? 24;
     const parsedHours = parseInt(rawHours, 10);
     const intervalHours = Number.isFinite(parsedHours) ? Math.max(1, Math.min(168, parsedHours)) : 24;

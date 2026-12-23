@@ -292,6 +292,8 @@ class FluiStreamApp {
       settingsPlayerEngineSelect: document.getElementById('settings-player-engine-select'),
       settingsPlayerEngineNotice: document.getElementById('settings-player-engine-notice'),
       settingsHistoryLimitSelect: document.getElementById('settings-history-limit-select'),
+      settingsAutoRefreshCheck: document.getElementById('settings-auto-refresh'),
+      settingsRefreshIntervalGroup: document.getElementById('settings-refresh-interval-group'),
       settingsRefreshIntervalSelect: document.getElementById('settings-refresh-interval-select'),
       settingsAutoReconnectCheck: document.getElementById('settings-auto-reconnect'),
       settingsAutoReconnectRetriesGroup: document.getElementById('settings-auto-reconnect-retries-group'),
@@ -411,6 +413,8 @@ class FluiStreamApp {
       inputEditExternalEpg: document.getElementById('input-edit-external-epg'),
       selectEditStreamMode: document.getElementById('select-edit-stream-mode'),
       selectEditPlayerEngine: document.getElementById('select-edit-player-engine'),
+      chkEditAutoRefresh: document.getElementById('chk-edit-auto-refresh'),
+      editRefreshIntervalGroup: document.getElementById('edit-refresh-interval-group'),
       selectEditRefreshInterval: document.getElementById('select-edit-refresh-interval'),
       editPlayerEngineNotice: document.getElementById('edit-player-engine-notice'),
       editProfileAdvancedDetails: document.getElementById('edit-profile-advanced-details'),
@@ -935,12 +939,13 @@ class FluiStreamApp {
     }
     if (this.dom.tileAutomationSub) {
       const intervalHrs = cfg.autoRefreshIntervalHours || 24;
+      const refreshText = cfg.autoRefresh ? `${intervalHrs}h` : 'Off';
       const reconnectEnabled = cfg.autoReconnect !== false;
       const maxRetries = Number(cfg.autoReconnectMaxRetries ?? 0);
       const reconnectText = reconnectEnabled
         ? (maxRetries === 0 ? '∞' : `${maxRetries}x`)
         : 'Off';
-      this.dom.tileAutomationSub.textContent = `${intervalHrs}h • ${i18n.get('autoPlayNextLabel')} • Retry: ${reconnectText}`;
+      this.dom.tileAutomationSub.textContent = `${refreshText} • ${i18n.get('autoPlayNextLabel')} • Retry: ${reconnectText}`;
     }
     if (this.dom.tileDeviceModeSub) {
       const mode = cfg.deviceMode || 'auto';
@@ -1736,6 +1741,9 @@ class FluiStreamApp {
         }
         if (this.dom.settingsHistoryLimitSelect) {
           cfg.historyLimit = parseInt(this.dom.settingsHistoryLimitSelect.value, 10) || 30;
+        }
+        if (this.dom.settingsAutoRefreshCheck) {
+          cfg.autoRefresh = Boolean(this.dom.settingsAutoRefreshCheck.checked);
         }
         if (this.dom.settingsRefreshIntervalSelect) {
           cfg.autoRefreshIntervalHours = parseInt(this.dom.settingsRefreshIntervalSelect.value, 10) || 24;
@@ -3423,6 +3431,20 @@ class FluiStreamApp {
       }
       this.dom.settingsHistoryLimitSelect.value = limitStr;
     }
+    if (this.dom.settingsAutoRefreshCheck) {
+      this.dom.settingsAutoRefreshCheck.checked = Boolean(cfg.autoRefresh);
+      const syncRefreshDisabled = () => {
+        const isChecked = Boolean(this.dom.settingsAutoRefreshCheck.checked);
+        if (this.dom.settingsRefreshIntervalSelect) {
+          this.dom.settingsRefreshIntervalSelect.disabled = !isChecked;
+        }
+        if (this.dom.settingsRefreshIntervalGroup) {
+          this.dom.settingsRefreshIntervalGroup.classList.toggle('is-disabled', !isChecked);
+        }
+      };
+      this.dom.settingsAutoRefreshCheck.onchange = syncRefreshDisabled;
+      syncRefreshDisabled();
+    }
     if (this.dom.settingsRefreshIntervalSelect) {
       const intervalStr = String(cfg.autoRefreshIntervalHours || 24);
       if (![...this.dom.settingsRefreshIntervalSelect.options].some(o => o.value === intervalStr)) {
@@ -3582,9 +3604,9 @@ class FluiStreamApp {
         <input type="checkbox" id="sub-auto-refresh" ${cfg.autoRefresh ? 'checked' : ''} />
         <span>${this.escapeHtml(i18n.get('autoRefreshLabel'))}</span>
       </label>
-      <div class="form-group">
+      <div class="form-group ${cfg.autoRefresh ? '' : 'is-disabled'}" id="sub-auto-refresh-interval-group">
         <label for="sub-auto-refresh-interval">${this.escapeHtml(i18n.get('autoRefreshIntervalLabel'))}</label>
-        <select id="sub-auto-refresh-interval" name="autoRefreshIntervalHours" class="form-control" aria-describedby="sub-auto-refresh-help">
+        <select id="sub-auto-refresh-interval" name="autoRefreshIntervalHours" class="form-control" aria-describedby="sub-auto-refresh-help" ${cfg.autoRefresh ? '' : 'disabled'}>
           ${[1, 3, 6, 12, 24, 48, 72, 168].map(h => `<option value="${h}" ${interval === h ? 'selected' : ''}>${h}h</option>`).join('')}
         </select>
         <p class="help-text" id="sub-auto-refresh-help">${this.escapeHtml(i18n.get('autoRefreshIntervalHelp'))}</p>
@@ -3608,6 +3630,16 @@ class FluiStreamApp {
         <p class="help-text" id="sub-auto-reconnect-retries-help">${this.escapeHtml(i18n.get('autoReconnectMaxRetriesHelp'))}</p>
       </div>
     `;
+    const subAutoRefreshCheck = document.getElementById('sub-auto-refresh');
+    const subRefreshIntervalSelect = document.getElementById('sub-auto-refresh-interval');
+    const subRefreshIntervalGroup = document.getElementById('sub-auto-refresh-interval-group');
+    if (subAutoRefreshCheck && subRefreshIntervalSelect) {
+      subAutoRefreshCheck.addEventListener('change', () => {
+        const enabled = Boolean(subAutoRefreshCheck.checked);
+        subRefreshIntervalSelect.disabled = !enabled;
+        subRefreshIntervalGroup?.classList.toggle('is-disabled', !enabled);
+      });
+    }
     const subReconnectCheck = document.getElementById('sub-auto-reconnect');
     const subRetriesSelect = document.getElementById('sub-auto-reconnect-retries');
     const subRetriesGroup = document.getElementById('sub-auto-reconnect-retries-group');
@@ -5310,7 +5342,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       streamMode: profileMeta?.streamMode || this.dom.streamModeSelect?.value || 'auto',
       playerEngine: profileMeta?.playerEngine || this.dom.playerEngineSelect?.value || (isDesktop ? 'vlc' : 'hls'),
       corsProxy: profileMeta?.corsProxy || cfg.corsProxy || '',
-      autoRefresh: profileMeta?.autoRefresh ?? false,
+      autoRefresh: profileMeta?.autoRefresh ?? cfg.autoRefresh ?? false,
       autoRefreshIntervalHours: profileMeta?.autoRefreshIntervalHours ?? cfg.autoRefreshIntervalHours ?? 24,
       epgUrl: externalEpgUrl || profileMeta?.epgUrl || parsed.epgUrl || null,
       externalEpgUrl: externalEpgUrl || parsed.epgUrl,
@@ -5849,6 +5881,22 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       const effectiveEngine = this._syncPlayerEngineSelect(this.dom.selectEditPlayerEngine, prof.playerEngine || 'hls');
       this.updatePlayerEngineNotice(effectiveEngine, this.dom.editPlayerEngineNotice);
     }
+    if (this.dom.chkEditAutoRefresh) {
+      this.dom.chkEditAutoRefresh.checked = prof.autoRefresh !== undefined
+        ? Boolean(prof.autoRefresh)
+        : Boolean(storage.getSettings().autoRefresh);
+      const syncEditRefreshDisabled = () => {
+        const isChecked = Boolean(this.dom.chkEditAutoRefresh.checked);
+        if (this.dom.selectEditRefreshInterval) {
+          this.dom.selectEditRefreshInterval.disabled = !isChecked;
+        }
+        if (this.dom.editRefreshIntervalGroup) {
+          this.dom.editRefreshIntervalGroup.classList.toggle('is-disabled', !isChecked);
+        }
+      };
+      this.dom.chkEditAutoRefresh.onchange = syncEditRefreshDisabled;
+      syncEditRefreshDisabled();
+    }
     if (this.dom.selectEditRefreshInterval) {
       const intervalStr = String(prof.autoRefreshIntervalHours || storage.getSettings().autoRefreshIntervalHours || 24);
       if (![...this.dom.selectEditRefreshInterval.options].some(o => o.value === intervalStr)) {
@@ -5879,6 +5927,9 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     prof.playerEngine = this.dom.selectEditPlayerEngine?.value || 'hls';
     if (prof.playerEngine === 'hls') {
       this.ensureLocalProxyStarted();
+    }
+    if (this.dom.chkEditAutoRefresh) {
+      prof.autoRefresh = Boolean(this.dom.chkEditAutoRefresh.checked);
     }
     if (this.dom.selectEditRefreshInterval) {
       prof.autoRefreshIntervalHours = parseInt(this.dom.selectEditRefreshInterval.value, 10) || 24;

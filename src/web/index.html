@@ -822,6 +822,13 @@
         </div>
 
         <div class="form-group">
+          <label class="checkbox-label" for="settings-auto-refresh">
+            <input type="checkbox" switch id="settings-auto-refresh" name="autoRefresh" />
+            <span data-i18n="autoRefreshLabel">Atualizar lista e EPG ao iniciar</span>
+          </label>
+        </div>
+
+        <div class="form-group" id="settings-refresh-interval-group">
           <label for="settings-refresh-interval-select" data-i18n="autoRefreshIntervalLabel">Intervalo de Atualização Automática dos Canais (por perfil)</label>
           <select id="settings-refresh-interval-select" name="autoRefreshIntervalHours" class="form-control" aria-describedby="settings-refresh-interval-help">
             <option value="1">1h</option>
@@ -1074,6 +1081,13 @@
         </div>
 
         <div class="form-group">
+          <label class="checkbox-label" for="chk-edit-auto-refresh">
+            <input type="checkbox" switch id="chk-edit-auto-refresh" name="editAutoRefresh" />
+            <span data-i18n="autoRefreshLabel">Atualizar lista e EPG ao iniciar</span>
+          </label>
+        </div>
+
+        <div class="form-group" id="edit-refresh-interval-group">
           <label for="select-edit-refresh-interval" data-i18n="autoRefreshIntervalLabel">Intervalo de Atualização Automática dos Canais (por perfil)</label>
           <select id="select-edit-refresh-interval" name="editAutoRefreshIntervalHours" class="form-control" aria-describedby="edit-refresh-interval-help">
             <option value="1">1h</option>
