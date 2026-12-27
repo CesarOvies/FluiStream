@@ -1105,7 +1105,7 @@
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 0.65rem;">
           <h3 data-i18n="accountInfoTitle">Account Info</h3>
-          <span id="acc-refresh-status" style="font-size: 0.75rem; color: var(--accent-blue);"></span>
+          <progress class="loading-spinner loading-spinner--sm hidden" id="acc-refresh-spinner" aria-label="Atualizando..." data-i18n-aria-label="homeRefreshing"></progress>
         </div>
         <button class="modal-close-btn" id="btn-close-account">&times;</button>
       </div>
@@ -1138,6 +1138,30 @@
           <div class="account-info-row">
             <span class="account-info-label" data-i18n="accMaxCons">Max connections</span>
             <span class="account-info-value" id="acc-info-max-cons">1</span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-formats">
+            <span class="account-info-label" data-i18n="accFormats">Formatos Suportados</span>
+            <span class="account-info-value" id="acc-info-formats"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-server">
+            <span class="account-info-label" data-i18n="accServer">Servidor &amp; Protocolo</span>
+            <span class="account-info-value" id="acc-info-server"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-timezone">
+            <span class="account-info-label" data-i18n="accTimezone">Fuso / Relógio do Servidor</span>
+            <span class="account-info-value" id="acc-info-timezone"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-panel">
+            <span class="account-info-label" data-i18n="accPanel">Painel</span>
+            <span class="account-info-value" id="acc-info-panel"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-catalog">
+            <span class="account-info-label" data-i18n="accCatalog">Resumo do Catálogo</span>
+            <span class="account-info-value" id="acc-info-catalog"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-message">
+            <span class="account-info-label" data-i18n="accProviderMessage">Mensagem do Provedor</span>
+            <span class="account-info-value" id="acc-info-message"></span>
           </div>
         </div>
       </div>

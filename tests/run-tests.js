@@ -137,7 +137,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 316, `Esperado exatamente 316 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 327, `Esperado exatamente 327 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -6729,6 +6729,291 @@ await test('EPG enxuto sem repetição, navegação D-Pad/setas até EPG e botã
     const webContent = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
     const androidContent = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
     assert.equal(androidContent, webContent, `Asset Android ${rel} fora de sincronia`);
+  }
+});
+
+await test('Modal Informações da Conta (#modal-account): Xtream enriquecido, extractCredentialsFromM3u, spinner, renderização condicional e sincronia SHA-256', async () => {
+  const { createHash } = await import('node:crypto');
+  const { runInNewContext } = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // 1. Markup & CSS
+  assert.equal(html.includes('acc-refresh-status'), false, 'Span acc-refresh-status deve ser substituído por spinner');
+  assert.match(html, /<progress\s+class="loading-spinner loading-spinner--sm hidden"\s+id="acc-refresh-spinner"/);
+  for (const id of [
+    'acc-row-formats', 'acc-info-formats',
+    'acc-row-server', 'acc-info-server',
+    'acc-row-timezone', 'acc-info-timezone',
+    'acc-row-panel', 'acc-info-panel',
+    'acc-row-catalog', 'acc-info-catalog',
+    'acc-row-message', 'acc-info-message'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `HTML deve conter #${id}`);
+  }
+  assert.match(css, /progress\.loading-spinner\.loading-spinner--sm:indeterminate/);
+  assert.match(css, /--size:\s*16px/);
+  assert.match(css, /--thickness:\s*2px/);
+  assert.match(css, /#acc-info-exp-date\.is-expiring-soon/);
+  assert.match(css, /#acc-info-exp-date\.is-expired/);
+
+  // 2. XtreamApi.authenticate() enriquecido (com xui: true e sem xui)
+  const prevFetch = globalThis.fetch;
+  try {
+    const expSec = Math.floor((Date.now() + 3 * 86400000) / 1000);
+    globalThis.fetch = async () => ({
+      ok: true,
+      arrayBuffer: async () => new TextEncoder().encode(JSON.stringify({
+        user_info: {
+          username: 'u_rich',
+          status: 'Active',
+          auth: 1,
+          exp_date: String(expSec),
+          is_trial: '1',
+          active_cons: '2',
+          max_connections: '4',
+          allowed_output_formats: ['m3u8', 'ts', 'rtmp'],
+          message: '  Bem-vindo!  '
+        },
+        server_info: {
+          url: 'panel.example.net',
+          port: 80,
+          https_port: 443,
+          server_protocol: 'https',
+          timezone: 'UTC',
+          time_now: '2026-12-27 16:23:45',
+          xui: true,
+          version: '1.5.13'
+        }
+      })).buffer
+    });
+    const api = new XtreamApi('https://panel.example.net', 'u_rich', 'p_rich');
+    const auth = await api.authenticate();
+    assert.equal(auth.success, true);
+    assert.deepEqual(auth.accountInfo.allowedOutputFormats, ['m3u8', 'ts', 'rtmp']);
+    assert.equal(auth.accountInfo.message, 'Bem-vindo!');
+    assert.equal(auth.accountInfo.expDateTimestamp, expSec * 1000);
+    assert.equal(auth.accountInfo.serverHost, 'panel.example.net');
+    assert.equal(auth.accountInfo.serverProtocol, 'https');
+    assert.equal(auth.accountInfo.serverPort, '80');
+    assert.equal(auth.accountInfo.serverHttpsPort, '443');
+    assert.equal(auth.accountInfo.serverTimezone, 'UTC');
+    assert.equal(auth.accountInfo.serverTimeNow, '2026-12-27 16:23:45');
+    assert.equal(auth.accountInfo.serverPanel, 'XUI 1.5.13');
+
+    // Sem xui -> usa version puro
+    globalThis.fetch = async () => ({
+      ok: true,
+      arrayBuffer: async () => new TextEncoder().encode(JSON.stringify({
+        user_info: { username: 'u2', status: 'Active', auth: 1 },
+        server_info: { url: 'old.example.net', version: '2.9.0' }
+      })).buffer
+    });
+    const authLegacy = await api.authenticate();
+    assert.equal(authLegacy.accountInfo.serverPanel, '2.9.0');
+    assert.deepEqual(authLegacy.accountInfo.allowedOutputFormats, []);
+    assert.equal(authLegacy.accountInfo.expDateTimestamp, null);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // 3. XtreamApi.extractCredentialsFromM3u()
+  assert.deepEqual(
+    XtreamApi.extractCredentialsFromM3u({ type: 'xtream', serverUrl: 'http://srv.com:8080/', username: 'usr', password: 'pwd' }),
+    { server: 'http://srv.com:8080', user: 'usr', pass: 'pwd' }
+  );
+  assert.deepEqual(
+    XtreamApi.extractCredentialsFromM3u({ type: 'm3u_url', url: 'http://srv.com:8080/get.php?username=myu&password=myp&type=m3u_plus' }),
+    { server: 'http://srv.com:8080', user: 'myu', pass: 'myp' }
+  );
+  assert.deepEqual(
+    XtreamApi.extractCredentialsFromM3u(
+      { type: 'm3u_file' },
+      [{ url: 'http://other.tv/live/alice/s3cr3t/123.ts' }]
+    ),
+    { server: 'http://other.tv', user: 'alice', pass: 's3cr3t' }
+  );
+  assert.deepEqual(
+    XtreamApi.extractCredentialsFromM3u(
+      { type: 'm3u_url', url: 'http://cdn.example.com/list.m3u' },
+      [{ url: 'https://panel.tv:8443/bob/pass%21/456.m3u8' }]
+    ),
+    { server: 'https://panel.tv:8443', user: 'bob', pass: 'pass!' }
+  );
+  assert.equal(
+    XtreamApi.extractCredentialsFromM3u(
+      { type: 'm3u_file' },
+      [{ url: 'https://cdn.example.com/hls/channel1.m3u8' }]
+    ),
+    null
+  );
+
+  // 4. Renderização condicional & spinner em openAccountModal / renderAccountModalFields
+  const extractMethod = (name) => {
+    const sig = appJs.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = appJs.indexOf(sig);
+    assert.ok(start >= 0, `Método ${name} não encontrado em app.js`);
+    let i = appJs.indexOf('{', start);
+    let depth = 0;
+    for (; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave não fechada em ${name}`);
+  };
+  const makeEl = (hidden = false) => {
+    const set = new Set(hidden ? ['hidden'] : []);
+    return {
+      textContent: '',
+      className: '',
+      classList: {
+        add: (...cls) => cls.forEach(c => set.add(c)),
+        remove: (...cls) => cls.forEach(c => set.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !set.has(c) : Boolean(force);
+          if (on) set.add(c); else set.delete(c);
+          return on;
+        },
+        contains: (c) => set.has(c)
+      }
+    };
+  };
+
+  const dom = {
+    modalAccount: makeEl(true),
+    accRefreshSpinner: makeEl(true),
+    accUsername: makeEl(),
+    accStatus: makeEl(),
+    accExpDate: makeEl(),
+    accTrial: makeEl(),
+    accActiveCons: makeEl(),
+    accCreatedAt: makeEl(),
+    accMaxCons: makeEl(),
+    accRowFormats: makeEl(true),
+    accFormats: makeEl(),
+    accRowServer: makeEl(true),
+    accServer: makeEl(),
+    accRowTimezone: makeEl(true),
+    accTimezone: makeEl(),
+    accRowPanel: makeEl(true),
+    accPanel: makeEl(),
+    accRowCatalog: makeEl(true),
+    accCatalog: makeEl(),
+    accRowMessage: makeEl(true),
+    accMessage: makeEl()
+  };
+
+  const prevLang = i18n.currentLanguage;
+  let spinnerDuringAuth = false;
+  let savedProf = null;
+  try {
+    i18n.currentLanguage = 'pt-BR';
+    class FakeXtreamApi {
+      static extractCredentialsFromM3u = XtreamApi.extractCredentialsFromM3u;
+      constructor(s, u, p) { this.s = s; this.u = u; this.p = p; }
+      async authenticate() {
+        spinnerDuringAuth = !dom.accRefreshSpinner.classList.contains('hidden');
+        return {
+          success: true,
+          accountInfo: {
+            username: this.u,
+            status: 'Active',
+            expDateTimestamp: Date.now() + 4 * 86400000,
+            isTrial: 'Yes',
+            activeCons: '1',
+            createdAt: new Date(Date.UTC(2026, 0, 10)),
+            maxConnections: '2',
+            allowedOutputFormats: ['m3u8', 'ts'],
+            message: 'Aviso VIP',
+            serverHost: 'panel.example.net',
+            serverProtocol: 'https',
+            serverPort: '80',
+            serverHttpsPort: '443',
+            serverTimezone: 'UTC',
+            serverTimeNow: '2026-12-27 16:23:45',
+            serverPanel: 'XUI 1.5.13'
+          }
+        };
+      }
+    }
+    const ctx = runInNewContext(`({
+      dom,
+      playlist: { items: [], summary: { live: 1200, movies: 5400, series: 980 } },
+      openModal: () => {},
+      addAppNotification: () => {},
+      ${extractMethod('openAccountModal')},
+      ${extractMethod('renderAccountModalFields')}
+    })`, {
+      dom,
+      i18n,
+      XtreamApi: FakeXtreamApi,
+      storage: {
+        getActiveProfile: () => ({ id: 'p1', name: 'Xtream', type: 'xtream', serverUrl: 'https://panel.example.net', username: 'u1', password: 'p1' }),
+        getSettings: () => ({}),
+        saveProfile: (p) => { savedProf = p; }
+      }
+    });
+
+    await ctx.openAccountModal();
+    assert.equal(spinnerDuringAuth, true, 'Spinner deve ficar visível durante authenticate()');
+    assert.equal(dom.accRefreshSpinner.classList.contains('hidden'), true, 'Spinner deve ocultar ao finalizar');
+    assert.ok(savedProf, 'Perfil deve ser salvo após refresh');
+    assert.equal(dom.accStatus.textContent, 'Ativa');
+    assert.equal(dom.accTrial.textContent, 'Sim');
+    assert.equal(dom.accExpDate.classList.contains('is-expiring-soon'), true);
+    assert.match(dom.accExpDate.textContent, /dias\)$/);
+    assert.equal(dom.accRowFormats.classList.contains('hidden'), false);
+    assert.equal(dom.accFormats.textContent, 'M3U8, TS');
+    assert.equal(dom.accServer.textContent, 'panel.example.net (HTTP:80 / HTTPS:443)');
+    assert.equal(dom.accTimezone.textContent, 'UTC • 2026-12-27 16:23');
+    assert.equal(dom.accPanel.textContent, 'XUI 1.5.13');
+    assert.equal(dom.accCatalog.textContent, '1200 Canais • 5400 Filmes • 980 Séries');
+    assert.equal(dom.accRowMessage.classList.contains('hidden'), false);
+    assert.equal(dom.accMessage.textContent, 'Aviso VIP');
+
+    // Conta expirada -> .is-expired
+    ctx.renderAccountModalFields({
+      id: 'p1',
+      name: 'Exp',
+      accountInfo: {
+        username: 'exp_u',
+        status: 'Expired',
+        expDateTimestamp: Date.now() - 2 * 86400000,
+        isTrial: 'No',
+        activeCons: '0',
+        maxConnections: '1'
+      }
+    });
+    assert.equal(dom.accStatus.textContent, 'Expirada');
+    assert.equal(dom.accTrial.textContent, 'Não');
+    assert.equal(dom.accExpDate.classList.contains('is-expired'), true);
+    assert.equal(dom.accExpDate.classList.contains('is-expiring-soon'), false);
+    assert.equal(dom.accRowFormats.classList.contains('hidden'), true);
+    assert.equal(dom.accRowServer.classList.contains('hidden'), true);
+    assert.equal(dom.accRowTimezone.classList.contains('hidden'), true);
+    assert.equal(dom.accRowPanel.classList.contains('hidden'), true);
+    assert.equal(dom.accRowMessage.classList.contains('hidden'), true);
+
+    // M3U puro de outro perfil -> oculta todas as 6 linhas opcionais
+    ctx.renderAccountModalFields({ id: 'p2', name: 'Local M3U', type: 'm3u_file' });
+    for (const row of [dom.accRowFormats, dom.accRowServer, dom.accRowTimezone, dom.accRowPanel, dom.accRowCatalog, dom.accRowMessage]) {
+      assert.equal(row.classList.contains('hidden'), true);
+    }
+  } finally {
+    i18n.currentLanguage = prevLang;
+  }
+
+  // 5. Sincronia SHA-256 Android/Web dos 5 arquivos alterados
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+  for (const rel of ['index.html', 'css/style.css', 'js/xtream-api.js', 'js/localization.js', 'js/app.js']) {
+    const webHash = sha(readFileSync(resolve(rootDir, 'src/web', rel)));
+    const androidHash = sha(readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)));
+    assert.equal(androidHash, webHash, `Hash SHA-256 Android/Web divergente para ${rel}`);
   }
 });
 

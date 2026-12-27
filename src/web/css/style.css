@@ -3487,6 +3487,7 @@ input[type="checkbox"][switch]:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
   padding: 0.68rem 0;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -3504,6 +3505,16 @@ input[type="checkbox"][switch]:focus-visible {
   font-size: 0.86rem;
   color: var(--text-primary);
   font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+#acc-info-exp-date.is-expiring-soon {
+  color: var(--accent-amber-bright);
+}
+
+#acc-info-exp-date.is-expired {
+  color: var(--error-red);
 }
 
 /* Series Modal */
@@ -3645,6 +3656,13 @@ progress.loading-spinner:indeterminate {
   animation:
     progress-spin var(--_used-spinner-duration) linear infinite
     var(--progress-dash-animation, );
+}
+
+progress.loading-spinner.loading-spinner--sm:indeterminate,
+.loading-spinner--sm {
+  --size: 16px;
+  --thickness: 2px;
+  flex-shrink: 0;
 }
 
 @supports (background-clip: border-area) {

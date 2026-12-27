@@ -462,7 +462,7 @@ class FluiStreamApp {
       btnAccBack: document.getElementById('btn-acc-back'),
       btnAccEdit: document.getElementById('btn-acc-edit'),
       btnAccLogout: document.getElementById('btn-acc-logout'),
-      accRefreshStatus: document.getElementById('acc-refresh-status'),
+      accRefreshSpinner: document.getElementById('acc-refresh-spinner'),
       accUsername: document.getElementById('acc-info-username'),
       accStatus: document.getElementById('acc-info-status'),
       accExpDate: document.getElementById('acc-info-exp-date'),
@@ -470,6 +470,18 @@ class FluiStreamApp {
       accActiveCons: document.getElementById('acc-info-active-cons'),
       accCreatedAt: document.getElementById('acc-info-created-at'),
       accMaxCons: document.getElementById('acc-info-max-cons'),
+      accRowFormats: document.getElementById('acc-row-formats'),
+      accFormats: document.getElementById('acc-info-formats'),
+      accRowServer: document.getElementById('acc-row-server'),
+      accServer: document.getElementById('acc-info-server'),
+      accRowTimezone: document.getElementById('acc-row-timezone'),
+      accTimezone: document.getElementById('acc-info-timezone'),
+      accRowPanel: document.getElementById('acc-row-panel'),
+      accPanel: document.getElementById('acc-info-panel'),
+      accRowCatalog: document.getElementById('acc-row-catalog'),
+      accCatalog: document.getElementById('acc-info-catalog'),
+      accRowMessage: document.getElementById('acc-row-message'),
+      accMessage: document.getElementById('acc-info-message'),
 
       // Series & Movie Detail
       modalSeries: document.getElementById('modal-series'),
@@ -1162,6 +1174,9 @@ class FluiStreamApp {
         this.openSeriesDetailModal(this.activeSeries);
       } else if (this.activeMovie && !this.dom.modalSeries?.classList.contains('hidden')) {
         this.openMovieDetailModal(this.activeMovie);
+      }
+      if (this._activeAccountModalProfile && !this.dom.modalAccount?.classList.contains('hidden')) {
+        this.renderAccountModalFields(this._activeAccountModalProfile);
       }
     });
     i18n.applyToDOM();
@@ -6300,72 +6315,183 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
   // =====================================================
   async openAccountModal(targetProfile = null) {
     const prof = targetProfile || storage.getActiveProfile();
+    this._activeAccountModalProfile = prof;
     this.renderAccountModalFields(prof);
     this.openModal(this.dom.modalAccount);
 
-    if (prof && prof.type === 'xtream') {
-      const server = prof.url || prof.serverUrl || prof.xtreamServer || prof.accountInfo?.serverUrl;
-      const user = prof.username || prof.xtreamUser || prof.accountInfo?.username;
-      const pass = prof.password || prof.xtreamPass;
-      if (server && user && pass) {
-        if (this.dom.accRefreshStatus) this.dom.accRefreshStatus.textContent = '...';
+    const activeProf = storage.getActiveProfile();
+    const isActiveProf = !targetProfile || (prof && activeProf && prof.id === activeProf.id);
+    const candidateItems = isActiveProf ? (this.playlist?.items || []) : [];
+    const creds = prof ? XtreamApi.extractCredentialsFromM3u(prof, candidateItems) : null;
+
+    if (prof && creds) {
+      const reqId = (this._accountRefreshSeq = (this._accountRefreshSeq || 0) + 1);
+      this.dom.accRefreshSpinner?.classList.remove('hidden');
+      try {
         const cfg = storage.getSettings();
         const localProxyPrefix = (typeof window !== 'undefined' && typeof window.__fluiLocalProxyUrl === 'string' && window.__fluiLocalProxyUrl.trim())
           ? (window.__fluiLocalProxyUrl.trim().endsWith('/') ? window.__fluiLocalProxyUrl.trim() : `${window.__fluiLocalProxyUrl.trim()}/`)
           : '';
         const effectiveCorsProxy = (prof.corsProxy || cfg.corsProxy || '').trim() || (localProxyPrefix ? `${localProxyPrefix}proxy?url=` : '');
-        const xtream = new XtreamApi(server, user, pass, effectiveCorsProxy);
+        const xtream = new XtreamApi(creds.server, creds.user, creds.pass, effectiveCorsProxy);
         const auth = await xtream.authenticate();
-        if (this.dom.accRefreshStatus) this.dom.accRefreshStatus.textContent = '';
 
-        if (auth.success && (auth.accountInfo || auth.user)) {
+        if (auth?.success && (auth.accountInfo || auth.user)) {
           const info = auth.accountInfo || auth.user;
-          const expFormatted = info.expDate ? info.expDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Active';
-          const createdFormatted = info.createdAt ? info.createdAt.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+          const locale = i18n.currentLanguage || 'pt-BR';
+          const expMs = Number.isFinite(info.expDateTimestamp)
+            ? info.expDateTimestamp
+            : (info.expDate instanceof Date ? info.expDate.getTime() : null);
+          const createdMs = info.createdAt instanceof Date ? info.createdAt.getTime() : null;
+          const expFormatted = expMs
+            ? new Date(expMs).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
+            : i18n.get('accStatusActive');
+          const createdFormatted = createdMs
+            ? new Date(createdMs).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
+            : '-';
 
           prof.accountInfo = {
             ...(prof.accountInfo || {}),
-            username: info.username || user,
+            username: info.username || creds.user,
             status: info.status || 'Active',
             expDate: expFormatted,
+            expDateTimestamp: expMs,
+            expDateRaw: info.expDateRaw,
             isTrial: info.isTrial || 'No',
             activeCons: String(info.activeCons || '0'),
             createdAt: createdFormatted,
+            createdAtTimestamp: createdMs,
             maxConnections: String(info.maxConnections || '1'),
-            serverUrl: server
+            serverUrl: creds.server,
+            allowedOutputFormats: Array.isArray(info.allowedOutputFormats) ? info.allowedOutputFormats : [],
+            message: String(info.message || '').trim(),
+            serverHost: info.serverHost || '',
+            serverProtocol: info.serverProtocol || '',
+            serverPort: info.serverPort || '',
+            serverHttpsPort: info.serverHttpsPort || '',
+            serverTimezone: info.serverTimezone || '',
+            serverTimeNow: info.serverTimeNow || '',
+            serverPanel: info.serverPanel || ''
           };
           storage.saveProfile(prof);
-          this.renderAccountModalFields(prof);
+          if (this._accountRefreshSeq === reqId) {
+            this.renderAccountModalFields(prof);
+          }
 
-          if (info.expDate && (info.expDate.getTime() - Date.now()) < 7 * 86400000) {
+          if (expMs && (expMs - Date.now()) < 7 * 86400000) {
             this.addAppNotification('warning', i18n.get('notifExpirySoon'), `${prof.name} — ${expFormatted}`);
           }
+        }
+      } finally {
+        if (this._accountRefreshSeq === reqId) {
+          this.dom.accRefreshSpinner?.classList.add('hidden');
         }
       }
     }
   }
 
   renderAccountModalFields(prof) {
+    const locale = i18n.currentLanguage || 'pt-BR';
     const acc = prof?.accountInfo || {
       username: prof?.name || 'Eu',
       status: 'Active',
       expDate: i18n.get('accNoExpiration'),
       isTrial: 'No',
       activeCons: '0',
-      createdAt: new Date().toLocaleDateString('pt-BR'),
+      createdAt: new Date().toLocaleDateString(locale),
       maxConnections: '5'
     };
-    const status = acc.status || 'Active';
+    const rawStatus = String(acc.status || 'Active').trim();
+    const statusLower = rawStatus.toLowerCase();
+    const statusLabel = statusLower === 'active'
+      ? i18n.get('accStatusActive')
+      : (statusLower === 'expired' ? i18n.get('accStatusExpired') : rawStatus);
+
     if (this.dom.accUsername) this.dom.accUsername.textContent = acc.username || prof?.name || '-';
     if (this.dom.accStatus) {
-      this.dom.accStatus.textContent = status;
-      this.dom.accStatus.className = `status-pill ${status === 'Active' ? 'status-pill--active' : 'status-pill--expired'}`;
+      this.dom.accStatus.textContent = statusLabel;
+      this.dom.accStatus.className = `status-pill ${statusLower === 'active' ? 'status-pill--active' : 'status-pill--expired'}`;
     }
-    if (this.dom.accExpDate) this.dom.accExpDate.textContent = acc.expDate || i18n.get('accNoExpiration');
-    if (this.dom.accTrial) this.dom.accTrial.textContent = acc.isTrial || 'No';
+
+    const parsedRawExp = acc.expDateRaw ? parseInt(acc.expDateRaw, 10) : NaN;
+    const expMs = Number.isFinite(acc.expDateTimestamp)
+      ? acc.expDateTimestamp
+      : (Number.isFinite(parsedRawExp) && parsedRawExp > 0 ? parsedRawExp * 1000 : null);
+    if (this.dom.accExpDate) {
+      this.dom.accExpDate.classList.remove('is-expiring-soon', 'is-expired');
+      if (expMs) {
+        const daysLeft = Math.ceil((expMs - Date.now()) / 86400000);
+        const dateStr = new Date(expMs).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' });
+        if (daysLeft <= 0) {
+          this.dom.accExpDate.textContent = `${dateStr} (${i18n.get('accExpired')})`;
+          this.dom.accExpDate.classList.add('is-expired');
+        } else if (daysLeft < 7) {
+          this.dom.accExpDate.textContent = `${dateStr} (${i18n.get('accDaysRemaining', { days: daysLeft })})`;
+          this.dom.accExpDate.classList.add('is-expiring-soon');
+        } else {
+          this.dom.accExpDate.textContent = `${dateStr} (${i18n.get('accDaysRemaining', { days: daysLeft })})`;
+        }
+      } else if (String(acc.expDate || '').toLowerCase() === 'active') {
+        this.dom.accExpDate.textContent = i18n.get('accStatusActive');
+      } else {
+        this.dom.accExpDate.textContent = acc.expDate || i18n.get('accNoExpiration');
+      }
+    }
+
+    const trialRaw = acc.isTrial;
+    const isTrialBool = trialRaw === true || trialRaw === 1 || String(trialRaw || '').trim().toLowerCase() === '1' || String(trialRaw || '').trim().toLowerCase() === 'yes';
+    if (this.dom.accTrial) this.dom.accTrial.textContent = isTrialBool ? i18n.get('accYes') : i18n.get('accNo');
     if (this.dom.accActiveCons) this.dom.accActiveCons.textContent = acc.activeCons || '0';
-    if (this.dom.accCreatedAt) this.dom.accCreatedAt.textContent = acc.createdAt || '-';
+    if (this.dom.accCreatedAt) {
+      this.dom.accCreatedAt.textContent = Number.isFinite(acc.createdAtTimestamp)
+        ? new Date(acc.createdAtTimestamp).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
+        : (acc.createdAt || '-');
+    }
     if (this.dom.accMaxCons) this.dom.accMaxCons.textContent = acc.maxConnections || '1';
+
+    const setOptionalRow = (rowEl, valEl, value) => {
+      const text = String(value || '').trim();
+      if (valEl) valEl.textContent = text;
+      if (rowEl) rowEl.classList.toggle('hidden', !text);
+    };
+
+    const formatsText = Array.isArray(acc.allowedOutputFormats) && acc.allowedOutputFormats.length > 0
+      ? acc.allowedOutputFormats.map(f => String(f || '').trim().toUpperCase()).filter(Boolean).join(', ')
+      : '';
+    setOptionalRow(this.dom.accRowFormats, this.dom.accFormats, formatsText);
+
+    let serverText = '';
+    if (acc.serverHost) {
+      const portParts = [];
+      if (acc.serverPort) portParts.push(`HTTP:${acc.serverPort}`);
+      if (acc.serverHttpsPort) portParts.push(`HTTPS:${acc.serverHttpsPort}`);
+      const suffix = portParts.length > 0
+        ? ` (${portParts.join(' / ')})`
+        : (acc.serverProtocol ? ` (${String(acc.serverProtocol).toUpperCase()})` : '');
+      serverText = `${acc.serverHost}${suffix}`;
+    }
+    setOptionalRow(this.dom.accRowServer, this.dom.accServer, serverText);
+
+    const timeNowShort = acc.serverTimeNow
+      ? String(acc.serverTimeNow).trim().replace(/^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}):\d{2}$/, '$1')
+      : '';
+    const tzText = [acc.serverTimezone, timeNowShort].map(s => String(s || '').trim()).filter(Boolean).join(' • ');
+    setOptionalRow(this.dom.accRowTimezone, this.dom.accTimezone, tzText);
+
+    setOptionalRow(this.dom.accRowPanel, this.dom.accPanel, acc.serverPanel || '');
+
+    const activeProf = storage.getActiveProfile();
+    const isActiveProf = !prof || (activeProf && prof.id === activeProf.id);
+    const summary = (isActiveProf && this.playlist?.summary) ? this.playlist.summary : (prof?.summary || null);
+    const catalogParts = [];
+    if (summary) {
+      if (summary.live > 0) catalogParts.push(`${summary.live} ${i18n.get('accChannels')}`);
+      if (summary.movies > 0) catalogParts.push(`${summary.movies} ${i18n.get('navMovies')}`);
+      if (summary.series > 0) catalogParts.push(`${summary.series} ${i18n.get('navSeries')}`);
+    }
+    setOptionalRow(this.dom.accRowCatalog, this.dom.accCatalog, catalogParts.join(' • '));
+
+    setOptionalRow(this.dom.accRowMessage, this.dom.accMessage, acc.message || '');
   }
 
   async handleProfileLogout() {
