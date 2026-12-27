@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/CesarOvies/FluiStream/releases"><img src="https://img.shields.io/github/v/release/CesarOvies/FluiStream?logo=github&label=Release" alt="Release" /></a>
+  <a href="https://github.com/CesarOvies/FluiStream/releases"><img src="https://img.shields.io/github/downloads/CesarOvies/FluiStream/total?logo=github&label=Downloads&color=10B981" alt="Total Downloads" /></a>
   <a href="public/llms.txt"><img src="https://img.shields.io/badge/AI_Context-llms.txt-388BFD?logo=openai&logoColor=white" alt="llms.txt" /></a>
   <img src="https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white" alt=".NET 10.0" />
   <img src="https://img.shields.io/badge/Android-API%2024%2B%20(Media3)-3DDC84?logo=android&logoColor=white" alt="Android" />

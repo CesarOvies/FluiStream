@@ -55,6 +55,7 @@
   }
   </script>
 
+  <link rel="preconnect" href="https://api.github.com" crossorigin />
   <link rel="stylesheet" href="styles.css" />
   <script type="module" src="landing.js"></script>
 </head>
@@ -82,12 +83,20 @@
     <!-- Hero -->
     <section class="hero container" aria-labelledby="main-title">
       <div class="hero-copy">
-        <p class="release-pill">
-          <span class="pill-dot" aria-hidden="true"></span>
-          <span>Versão atual: <strong data-version-tag>v1.2.17</strong></span>
-          <span aria-hidden="true">·</span>
-          <span>MIT · 100% Nativo · Zero Instalador</span>
-        </p>
+        <div class="hero-badges">
+          <p class="release-pill">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span>Versão atual: <strong data-version-tag>v1.2.17</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>MIT · 100% Nativo · Zero Instalador</span>
+          </p>
+          <p class="release-pill downloads-pill" data-downloads-counter>
+            <svg class="pill-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M7.47 10.78a.75.75 0 0 0 1.06 0l3.75-3.75a.75.75 0 0 0-1.06-1.06L8.75 8.44V1.75a.75.75 0 0 0-1.5 0v6.69L4.78 5.97a.75.75 0 0 0-1.06 1.06l3.75 3.75ZM3.75 13a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5Z"/>
+            </svg>
+            <span><strong class="downloads-value" data-total-downloads>—</strong> <span data-downloads-label>downloads totais</span></span>
+          </p>
+        </div>
 
         <h1 id="main-title" tabindex="-1">Suas listas M3U, EPG e Xtream Codes em um player nativo e fluido.</h1>
 
@@ -178,7 +187,15 @@
             Os links atualizam automaticamente quando uma nova versão é publicada.
           </p>
         </div>
-        <a href="https://github.com/CesarOvies/FluiStream/releases/tag/v1.2.17" class="btn btn-secondary btn-compact" data-release-notes-link>Notas da versão</a>
+        <div class="section-head-actions">
+          <p class="release-pill downloads-pill" data-downloads-counter>
+            <svg class="pill-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M7.47 10.78a.75.75 0 0 0 1.06 0l3.75-3.75a.75.75 0 0 0-1.06-1.06L8.75 8.44V1.75a.75.75 0 0 0-1.5 0v6.69L4.78 5.97a.75.75 0 0 0-1.06 1.06l3.75 3.75ZM3.75 13a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5Z"/>
+            </svg>
+            <span><strong class="downloads-value" data-total-downloads>—</strong> <span data-downloads-label>downloads totais</span></span>
+          </p>
+          <a href="https://github.com/CesarOvies/FluiStream/releases/tag/v1.2.17" class="btn btn-secondary btn-compact" data-release-notes-link>Notas da versão</a>
+        </div>
       </div>
 
       <div class="downloads-grid" id="downloads-grid">
