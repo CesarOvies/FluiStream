@@ -121,6 +121,12 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun probeUrlStatus(url: String?, timeoutMs: Int): String {
+        val safeUrl = url?.trim().orEmpty()
+        return activity.probeUrlStatusDirectly(safeUrl, if (timeoutMs > 0) timeoutMs else 4_000)
+    }
+
+    @JavascriptInterface
     fun isTv(): Boolean {
         val uiModeManager = activity.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return true

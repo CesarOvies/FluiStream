@@ -564,6 +564,7 @@
               <input type="url" id="input-epg-source-url" class="form-control" style="flex: 1; min-width: 220px;" data-i18n-placeholder="epgSourceUrlPlaceholder" placeholder="http://servidor.com/epg.xml" />
               <button class="btn-primary" id="btn-epg-add-source" data-i18n="epgAddSource">+ Adicionar Fonte</button>
             </div>
+            <p class="help-text epg-ranking-hint" data-i18n="epgSourcesRankingHint">As fontes são carregadas na ordem do ranking abaixo. Apenas a primeira fonte ativa que carregar será usada.</p>
             <div id="epg-sources-list" style="display: flex; flex-direction: column; gap: 0.6rem;"></div>
           </div>
 
@@ -777,6 +778,7 @@
         <div class="form-group">
           <label for="settings-history-limit-select" data-i18n="settingsHistoryLimit">Limite do Histórico de Visualizações</label>
           <select id="settings-history-limit-select" class="form-control">
+            <option value="0" data-i18n="settingsHistoryLimitOff">0 (Não gravar histórico)</option>
             <option value="5">5</option>
             <option value="10">10</option>
             <option value="20">20</option>
@@ -909,7 +911,7 @@
       </div>
       <div class="modal-body" id="modal-channel-actions-body">
         <div class="channel-actions-info">
-          <img id="channel-actions-logo" src="assets/logo.svg" alt="" class="channel-actions-logo" onerror="this.onerror=null;this.src='assets/logo.svg'" />
+          <img id="channel-actions-logo" src="assets/logo.svg" alt="" class="channel-actions-logo" />
           <div class="channel-actions-details">
             <div id="channel-actions-name" class="channel-actions-name"></div>
             <div id="channel-actions-sub" class="channel-actions-sub"></div>
@@ -1026,6 +1028,13 @@
           <input type="url" id="input-edit-external-epg" placeholder="http://servidor.com/epg.xml" class="form-control" />
         </div>
 
+        <div class="form-group">
+          <label class="checkbox-label" for="chk-edit-use-embedded-epg">
+            <input type="checkbox" id="chk-edit-use-embedded-epg" name="editUseEmbeddedEpg" checked />
+            <span data-i18n="labelUseEmbeddedEpg">Usar EPG embutido na lista se disponível</span>
+          </label>
+        </div>
+
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
           <div class="form-group">
             <label data-i18n="playerStreamMode">Estilo de Transmissão</label>
@@ -1096,7 +1105,7 @@
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 0.65rem;">
           <h3 data-i18n="accountInfoTitle">Account Info</h3>
-          <span id="acc-refresh-status" style="font-size: 0.75rem; color: var(--accent-blue);"></span>
+          <progress class="loading-spinner loading-spinner--sm hidden" id="acc-refresh-spinner" aria-label="Atualizando..." data-i18n-aria-label="homeRefreshing"></progress>
         </div>
         <button class="modal-close-btn" id="btn-close-account">&times;</button>
       </div>
@@ -1130,6 +1139,30 @@
             <span class="account-info-label" data-i18n="accMaxCons">Max connections</span>
             <span class="account-info-value" id="acc-info-max-cons">1</span>
           </div>
+          <div class="account-info-row hidden" id="acc-row-formats">
+            <span class="account-info-label" data-i18n="accFormats">Formatos Suportados</span>
+            <span class="account-info-value" id="acc-info-formats"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-server">
+            <span class="account-info-label" data-i18n="accServer">Servidor &amp; Protocolo</span>
+            <span class="account-info-value" id="acc-info-server"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-timezone">
+            <span class="account-info-label" data-i18n="accTimezone">Fuso / Relógio do Servidor</span>
+            <span class="account-info-value" id="acc-info-timezone"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-panel">
+            <span class="account-info-label" data-i18n="accPanel">Painel</span>
+            <span class="account-info-value" id="acc-info-panel"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-catalog">
+            <span class="account-info-label" data-i18n="accCatalog">Resumo do Catálogo</span>
+            <span class="account-info-value" id="acc-info-catalog"></span>
+          </div>
+          <div class="account-info-row hidden" id="acc-row-message">
+            <span class="account-info-label" data-i18n="accProviderMessage">Mensagem do Provedor</span>
+            <span class="account-info-value" id="acc-info-message"></span>
+          </div>
         </div>
       </div>
       <div class="modal-footer" style="justify-content: space-between;">
@@ -1160,6 +1193,9 @@
             <div class="series-meta-specs">
               <span id="series-modal-genre" class="series-spec-badge"></span>
               <span id="series-modal-stats" class="series-spec-stats"></span>
+            </div>
+            <div class="series-desc-loading hidden" id="series-modal-desc-loading">
+              <progress class="loading-spinner" aria-label="Carregando"></progress>
             </div>
             <p id="series-modal-desc" class="series-hero-desc"></p>
             <div class="series-hero-actions">

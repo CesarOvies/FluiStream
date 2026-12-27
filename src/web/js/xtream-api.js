@@ -67,18 +67,33 @@ export class XtreamApi {
         throw new Error(msg);
       }
 
+      const serverInfo = data?.server_info || null;
+      const parsedExp = userInfo.exp_date ? parseInt(userInfo.exp_date, 10) : NaN;
+      const expDateTimestamp = Number.isFinite(parsedExp) && parsedExp > 0 ? parsedExp * 1000 : null;
+      const parsedCreated = userInfo.created_at ? parseInt(userInfo.created_at, 10) : NaN;
+      const createdAtTimestamp = Number.isFinite(parsedCreated) && parsedCreated > 0 ? parsedCreated * 1000 : null;
+
       const accountInfo = {
         username: userInfo.username || this.username,
         status: userInfo.status || 'Active',
-        expDate: userInfo.exp_date ? new Date(parseInt(userInfo.exp_date, 10) * 1000) : null,
+        expDate: expDateTimestamp ? new Date(expDateTimestamp) : null,
         expDateRaw: userInfo.exp_date,
+        expDateTimestamp,
         isTrial: (userInfo.is_trial === '1' || userInfo.is_trial === 1) ? 'Yes' : 'No',
         activeCons: userInfo.active_cons || '0',
-        createdAt: userInfo.created_at ? new Date(parseInt(userInfo.created_at, 10) * 1000) : null,
+        createdAt: createdAtTimestamp ? new Date(createdAtTimestamp) : null,
         createdAtRaw: userInfo.created_at,
-        maxConnections: userInfo.max_connections || '1'
+        maxConnections: userInfo.max_connections || '1',
+        allowedOutputFormats: Array.isArray(userInfo.allowed_output_formats) ? userInfo.allowed_output_formats : [],
+        message: String(userInfo.message || '').trim(),
+        serverHost: serverInfo?.url || '',
+        serverProtocol: serverInfo?.server_protocol || '',
+        serverPort: serverInfo?.port != null && serverInfo?.port !== '' ? String(serverInfo.port) : '',
+        serverHttpsPort: serverInfo?.https_port != null && serverInfo?.https_port !== '' ? String(serverInfo.https_port) : '',
+        serverTimezone: serverInfo?.timezone || '',
+        serverTimeNow: serverInfo?.time_now || '',
+        serverPanel: serverInfo?.xui ? `XUI ${serverInfo.version || ''}`.trim() : String(serverInfo?.version || '').trim()
       };
-      const serverInfo = data?.server_info || null;
 
       return {
         success: true,
@@ -310,6 +325,57 @@ export class XtreamApi {
         series: seriesCount
       }
     };
+  }
+
+  /**
+   * Extrai credenciais Xtream de um perfil ou de URLs M3U (sem nunca registrar senha em log).
+   */
+  static extractCredentialsFromM3u(profile, playlistItems = []) {
+    if (!profile || typeof profile !== 'object') return null;
+    const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+    if (profile.type === 'xtream') {
+      const server = (profile.url || profile.serverUrl || profile.xtreamServer || profile.accountInfo?.serverUrl || '').trim().replace(/\/+$/, '');
+      const user = (profile.username || profile.xtreamUser || profile.accountInfo?.username || '').trim();
+      const pass = (profile.password || profile.xtreamPass || '').trim();
+      if (server && user && pass) return { server, user, pass };
+      return null;
+    }
+
+    if (profile.type === 'm3u_url') {
+      const m3uUrl = (profile.url || profile.m3uUrl || '').trim();
+      if (m3uUrl) {
+        try {
+          const parsed = new URL(m3uUrl);
+          if (/^https?:$/i.test(parsed.protocol) && /\/get\.php$/i.test(parsed.pathname)) {
+            const user = (parsed.searchParams.get('username') || '').trim();
+            const pass = (parsed.searchParams.get('password') || '').trim();
+            if (user && pass) return { server: parsed.origin, user, pass };
+          }
+        } catch {
+          // Invalid URL; fall through to inspecting playlistItems
+        }
+      }
+    }
+
+    if (profile.type === 'm3u_file' || profile.type === 'm3u_url') {
+      const items = Array.isArray(playlistItems) ? playlistItems : [];
+      const limit = Math.min(items.length, 50);
+      const XTREAM_STREAM_RE = /^(https?:\/\/[^/]+)\/(?:(?:live|movie|series)\/)?([^/]+)\/([^/]+)\/\d+(?:\.[a-z0-9]+)?$/i;
+      for (let i = 0; i < limit; i++) {
+        const entry = items[i];
+        const rawUrl = typeof entry === 'string' ? entry.trim() : String(entry?.url || '').trim();
+        if (!rawUrl) continue;
+        const match = XTREAM_STREAM_RE.exec(rawUrl);
+        if (!match) continue;
+        const server = match[1].replace(/\/+$/, '');
+        const user = safeDecode(match[2]).trim();
+        const pass = safeDecode(match[3]).trim();
+        if (server && user && pass) return { server, user, pass };
+      }
+    }
+
+    return null;
   }
 
   /**
