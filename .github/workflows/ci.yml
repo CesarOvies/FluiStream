@@ -18,13 +18,60 @@ jobs:
           script: |
             core.setFailed('PRs para a branch main só são aceitos a partir de develop!');
 
+  detect-changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      app_changed: ${{ steps.changes.outputs.app_changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect App Code Changes
+        id: changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch origin "$BASE_REF" --depth=0 || true
+            CHANGED_FILES=$(git diff --name-only "origin/${BASE_REF}...${AFTER_SHA}")
+          else
+            BASE_SHA="$BEFORE_SHA"
+            if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              if git rev-parse -q --verify HEAD~1 >/dev/null; then
+                BASE_SHA="HEAD~1"
+              else
+                echo "app_changed=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            CHANGED_FILES=$(git diff --name-only "$BASE_SHA" "$AFTER_SHA")
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          if echo "$CHANGED_FILES" | grep -Eq '^(src/|build-all\.ps1$|build-macos\.sh$|\.github/workflows/ci\.yml$)'; then
+            echo "app_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-test:
     name: Build & Security Self-Test (.NET 10 Multiplatform)
+    needs: detect-changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup .NET
+        if: needs.detect-changes.outputs.app_changed == 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -39,11 +86,14 @@ jobs:
           node tests/run-tests.js
 
       - name: Build Desktop Core
+        if: needs.detect-changes.outputs.app_changed == 'true'
         run: |
           dotnet build src/desktop/FluiStream.Desktop.csproj -c Release --nologo
 
   build-desktop-windows:
     name: Build Desktop Windows (.NET 10 WinForms)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.app_changed == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +109,8 @@ jobs:
 
   build-android:
     name: Build Android APK
+    needs: detect-changes
+    if: needs.detect-changes.outputs.app_changed == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code

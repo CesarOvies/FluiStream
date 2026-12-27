@@ -7017,6 +7017,244 @@ await test('Modal Informações da Conta (#modal-account): Xtream enriquecido, e
   }
 });
 
+await test('README e GitHub Pages exibem contador total de downloads das releases', async () => {
+  const {
+    computeTotalDownloads,
+    selectLatestRelease,
+    formatDownloadCount,
+    formatDownloadLabel,
+    parseNextLink,
+    fetchAllReleases,
+    hydrateReleases
+  } = await import('../public/landing.js');
+
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const readme = readFileSync(resolve(rootDir, 'README.md'), 'utf8');
+  assert.ok(
+    readme.includes('https://img.shields.io/github/downloads/CesarOvies/FluiStream/total'),
+    'README.md deve incluir badge total de downloads do Shields.io'
+  );
+
+  const landingHtml = readFileSync(resolve(rootDir, 'public/index.html'), 'utf8');
+  assert.ok(
+    landingHtml.includes('<link rel="preconnect" href="https://api.github.com" crossorigin />'),
+    'public/index.html deve incluir preconnect para api.github.com'
+  );
+  assert.ok(landingHtml.includes('data-downloads-counter'), 'public/index.html deve ter data-downloads-counter');
+  assert.ok(landingHtml.includes('data-total-downloads'), 'public/index.html deve ter data-total-downloads');
+  assert.match(
+    landingHtml,
+    /<svg class="pill-icon"[^>]*aria-hidden="true"/,
+    'Ícone SVG do contador deve ter aria-hidden="true"'
+  );
+
+  const sampleReleases = [
+    {
+      tag_name: 'v1.2.19-rc1',
+      draft: false,
+      prerelease: true,
+      html_url: 'https://github.com/CesarOvies/FluiStream/releases/tag/v1.2.19-rc1',
+      assets: [{ name: 'FluiStream-v1.2.19-rc1-android.apk', download_count: 5 }]
+    },
+    {
+      tag_name: 'v1.2.18-draft',
+      draft: true,
+      prerelease: false,
+      assets: [{ name: 'FluiStream-draft.apk', download_count: 999 }]
+    },
+    {
+      tag_name: 'v1.2.18',
+      draft: false,
+      prerelease: false,
+      html_url: 'https://github.com/CesarOvies/FluiStream/releases/tag/v1.2.18',
+      assets: [
+        { name: 'FluiStream-v1.2.18-android.apk', size: 3000000, browser_download_url: 'https://example.com/app.apk', download_count: 10 },
+        { name: 'FluiStream-v1.2.18-win-x64-portable.zip', size: 20000000, browser_download_url: 'https://example.com/win.zip', download_count: -2 },
+        { name: 'SHA256SUMS.txt', download_count: NaN }
+      ]
+    },
+    {
+      tag_name: 'v1.2.17',
+      draft: false,
+      prerelease: false,
+      assets: [{ name: 'FluiStream-v1.2.17-android.apk', download_count: 7 }]
+    }
+  ];
+
+  // Inclui prerelease (5) + estável (10) + anterior (7); ignora draft (999), negativo e NaN
+  assert.equal(computeTotalDownloads(sampleReleases), 22);
+  assert.equal(selectLatestRelease(sampleReleases)?.tag_name, 'v1.2.18');
+  assert.equal(
+    selectLatestRelease([sampleReleases[1], sampleReleases[0]])?.tag_name,
+    'v1.2.19-rc1'
+  );
+  assert.equal(selectLatestRelease([sampleReleases[1]]), null);
+
+  assert.equal(formatDownloadCount(1234), '1.234');
+  assert.equal(formatDownloadCount(-5), '0');
+  assert.equal(formatDownloadLabel(1), 'download total');
+  assert.equal(formatDownloadLabel(0), 'downloads totais');
+  assert.equal(formatDownloadLabel(2), 'downloads totais');
+
+  assert.equal(
+    parseNextLink('<https://api.github.com/repos/CesarOvies/FluiStream/releases?per_page=100&page=2>; rel="next", <https://api.github.com/last>; rel="last"'),
+    'https://api.github.com/repos/CesarOvies/FluiStream/releases?per_page=100&page=2'
+  );
+  assert.equal(parseNextLink('<https://evil.example.com/next>; rel="next"'), null);
+  assert.equal(parseNextLink(null), null);
+
+  // Paginação fetchAllReleases com Link rel="next"
+  const requestedUrls = [];
+  const paginatedFetch = async (url) => {
+    requestedUrls.push(url);
+    if (requestedUrls.length === 1) {
+      return {
+        ok: true,
+        headers: { get: () => '<https://api.github.com/repos/CesarOvies/FluiStream/releases?per_page=100&page=2>; rel="next"' },
+        json: async () => [{ tag_name: 'v1.2.18', draft: false, prerelease: false, assets: [{ download_count: 10 }] }]
+      };
+    }
+    return {
+      ok: true,
+      headers: { get: () => null },
+      json: async () => [{ tag_name: 'v1.2.17', draft: false, prerelease: false, assets: [{ download_count: 4 }] }]
+    };
+  };
+  const combined = await fetchAllReleases(paginatedFetch);
+  assert.equal(requestedUrls.length, 2);
+  assert.equal(combined.length, 2);
+  assert.equal(computeTotalDownloads(combined), 14);
+
+  // Mock DOM + localStorage para hydrateReleases
+  const prevDoc = globalThis.document;
+  const prevStorage = globalThis.localStorage;
+  const createEl = () => {
+    const classes = new Set();
+    return {
+      textContent: '—',
+      href: '',
+      dataset: {},
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c)
+      },
+      querySelector: () => null
+    };
+  };
+  const totalEls = [createEl(), createEl()];
+  const labelEls = [createEl(), createEl()];
+  const counterEls = [createEl(), createEl()];
+  const versionEls = [createEl()];
+  const notesEl = createEl();
+  const store = new Map();
+
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+  globalThis.document = {
+    querySelectorAll: (sel) => {
+      if (sel === '[data-total-downloads]') return totalEls;
+      if (sel === '[data-downloads-label]') return labelEls;
+      if (sel === '[data-downloads-counter]') return counterEls;
+      if (sel === '[data-version-tag]') return versionEls;
+      return [];
+    },
+    querySelector: (sel) => (sel === '[data-release-notes-link]' ? notesEl : null),
+    getElementById: () => null
+  };
+
+  try {
+    // 1. Sem cache -> busca API, preenche DOM e grava cache
+    let calls = 0;
+    const t0 = 1_700_000_000_000;
+    await hydrateReleases({
+      now: t0,
+      fetchImpl: async () => {
+        calls++;
+        return {
+          ok: true,
+          headers: { get: () => null },
+          json: async () => sampleReleases
+        };
+      }
+    });
+    assert.equal(calls, 1);
+    assert.equal(totalEls[0].textContent, '22');
+    assert.equal(labelEls[0].textContent, 'downloads totais');
+    assert.equal(versionEls[0].textContent, 'v1.2.18');
+    assert.equal(counterEls[0].classList.contains('hidden'), false);
+    assert.ok(store.has('fluistream:releases-cache:v1'));
+
+    // 2. Cache fresco -> pula fetch
+    await hydrateReleases({
+      now: t0 + 60_000,
+      fetchImpl: async () => {
+        calls++;
+        throw new Error('Não deveria buscar com cache fresco');
+      }
+    });
+    assert.equal(calls, 1);
+
+    // 3. Cache vencido -> aplica cache imediatamente e atualiza ao buscar
+    await hydrateReleases({
+      now: t0 + 16 * 60_000,
+      fetchImpl: async () => {
+        calls++;
+        return {
+          ok: true,
+          headers: { get: () => null },
+          json: async () => [{
+            tag_name: 'v1.2.19',
+            draft: false,
+            prerelease: false,
+            assets: [{ download_count: 1 }]
+          }]
+        };
+      }
+    });
+    assert.equal(calls, 2);
+    assert.equal(totalEls[0].textContent, '1');
+    assert.equal(labelEls[0].textContent, 'download total');
+    assert.equal(versionEls[0].textContent, 'v1.2.19');
+
+    // 4. Sem cache e falha de rede -> oculta [data-downloads-counter]
+    store.clear();
+    await hydrateReleases({
+      now: t0 + 32 * 60_000,
+      fetchImpl: async () => {
+        throw new Error('network down');
+      }
+    });
+    assert.equal(counterEls[0].classList.contains('hidden'), true);
+    assert.equal(counterEls[1].classList.contains('hidden'), true);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+await test('Workflows de CI e Release devem pular builds/release do app quando só site/docs/tests mudam', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const releaseYml = readFileSync(resolve(rootDir, '.github/workflows/release.yml'), 'utf8');
+  const ciYml = readFileSync(resolve(rootDir, '.github/workflows/ci.yml'), 'utf8');
+
+  assert.match(releaseYml, /should_release:\s*\$\{\{\s*steps\.changes\.outputs\.should_release\s*\}\}/);
+  assert.ok(releaseYml.includes("grep -Eq '^(src/|build-all\\.ps1$|build-macos\\.sh$)'"));
+  assert.match(releaseYml, /EVENT_NAME"\s*=\s*"workflow_dispatch"\s*\]\s*\|\|\s*\[\s*"\$REF_TYPE"\s*=\s*"tag"/);
+  const releaseGateMatches = releaseYml.match(/if:\s*needs\.resolve-version\.outputs\.should_release == 'true'/g) || [];
+  assert.equal(releaseGateMatches.length, 3, 'build-android, build-macos e build-release devem ter gate should_release');
+
+  assert.match(ciYml, /detect-changes:/);
+  assert.match(ciYml, /app_changed:\s*\$\{\{\s*steps\.changes\.outputs\.app_changed\s*\}\}/);
+  assert.match(ciYml, /node tests\/run-tests\.js/);
+  assert.match(ciYml, /if:\s*needs\.detect-changes\.outputs\.app_changed == 'true'[\s\S]*Build Desktop Core|Build Desktop Core[\s\S]*if:\s*needs\.detect-changes\.outputs\.app_changed == 'true'/);
+  const ciGateMatches = ciYml.match(/if:\s*needs\.detect-changes\.outputs\.app_changed == 'true'/g) || [];
+  assert.equal(ciGateMatches.length, 4, 'Setup .NET, Build Desktop Core, build-desktop-windows e build-android devem ter gate app_changed');
+});
+
 console.log(`\n========================================`);
 console.log(`Resultados dos Testes: ${passedTests}/${totalTests} passaram.`);
 console.log(`========================================\n`);

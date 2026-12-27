@@ -247,6 +247,13 @@
     gap: 0.5rem;
     max-inline-size: 44rem;
   }
+
+  .section-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+  }
 }
 
 @layer components {
@@ -408,6 +415,13 @@
     min-inline-size: 0;
   }
 
+  .hero-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
   .release-pill {
     display: inline-flex;
     flex-wrap: wrap;
@@ -425,6 +439,18 @@
 
   .release-pill strong {
     color: var(--text-primary);
+  }
+
+  .downloads-pill .pill-icon {
+    color: var(--accent-emerald);
+    flex-shrink: 0;
+  }
+
+  .downloads-value {
+    font-variant-numeric: tabular-nums;
+    display: inline-block;
+    min-inline-size: 2ch;
+    text-align: center;
   }
 
   .pill-dot {
@@ -942,7 +968,7 @@
   }
 
   @media (forced-colors: active) {
-    .btn, .download-card, .feature-card, .shot-card, details, .disclaimer-box, .integrity-bar, .lightbox-dialog {
+    .btn, .release-pill, .download-card, .feature-card, .shot-card, details, .disclaimer-box, .integrity-bar, .lightbox-dialog {
       border-color: CanvasText;
     }
   }
