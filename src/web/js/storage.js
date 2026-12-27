@@ -142,6 +142,12 @@ export class StorageService {
     if (normalized.epgUrl === undefined && normalized.externalEpgUrl !== undefined) {
       normalized.epgUrl = normalized.externalEpgUrl;
     }
+    normalized.useEmbeddedEpg = normalized.useEmbeddedEpg !== undefined
+      ? Boolean(normalized.useEmbeddedEpg)
+      : (existing?.useEmbeddedEpg !== undefined ? Boolean(existing.useEmbeddedEpg) : true);
+    if (normalized.embeddedEpgUrl === undefined && existing?.embeddedEpgUrl !== undefined) {
+      normalized.embeddedEpgUrl = existing.embeddedEpgUrl;
+    }
 
     const rawInterval = normalized.autoRefreshIntervalHours ?? existing?.autoRefreshIntervalHours ?? 24;
     const parsedInterval = parseInt(rawInterval, 10);
@@ -436,16 +442,17 @@ export class StorageService {
   // --- RECENTES ---
   getHistoryLimit() {
     const raw = parseInt(this.getSettings()?.historyLimit, 10);
-    return Number.isFinite(raw) ? Math.max(1, Math.min(500, raw)) : 30;
+    return Number.isFinite(raw) ? Math.max(0, Math.min(500, raw)) : 30;
   }
 
   getRecents() {
     try {
+      const limit = this.getHistoryLimit();
+      if (limit <= 0) return [];
       const activeId = this.getActiveProfileId() || 'default';
       const data = localStorage.getItem(`fluistream_recents_${activeId}`) || localStorage.getItem('fluistream_recents');
       const list = data ? JSON.parse(data) : [];
       if (!Array.isArray(list)) return [];
-      const limit = this.getHistoryLimit();
       return list.slice(0, limit);
     } catch {
       return [];
@@ -455,8 +462,9 @@ export class StorageService {
   addRecent(item) {
     if (!item || !item.url) return;
     try {
-      const activeId = this.getActiveProfileId() || 'default';
       const limit = this.getHistoryLimit();
+      if (limit <= 0) return;
+      const activeId = this.getActiveProfileId() || 'default';
       const raw = localStorage.getItem(`fluistream_recents_${activeId}`) || localStorage.getItem('fluistream_recents');
       let recents = [];
       try { recents = raw ? JSON.parse(raw) : []; } catch { recents = []; }
@@ -646,7 +654,7 @@ export class StorageService {
         autoReconnect: globalCfg.autoReconnect !== undefined ? Boolean(globalCfg.autoReconnect) : defaults.autoReconnect,
         autoReconnectMaxRetries: Number.isFinite(parsedMaxRetries) ? Math.max(0, Math.min(999, parsedMaxRetries)) : defaults.autoReconnectMaxRetries,
         epgTimeshift: globalCfg.epgTimeshift ?? defaults.epgTimeshift,
-        historyLimit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(500, parsedLimit)) : defaults.historyLimit,
+        historyLimit: Number.isFinite(parsedLimit) ? Math.max(0, Math.min(500, parsedLimit)) : defaults.historyLimit,
         parentalPinHash: globalCfg.parentalPinHash ?? defaults.parentalPinHash
       };
     } catch {
@@ -681,7 +689,7 @@ export class StorageService {
       const merged = { ...this.getSettings(), ...(settings || {}) };
       if (merged.historyLimit !== undefined) {
         const n = parseInt(merged.historyLimit, 10);
-        merged.historyLimit = Number.isFinite(n) ? Math.max(1, Math.min(500, n)) : 30;
+        merged.historyLimit = Number.isFinite(n) ? Math.max(0, Math.min(500, n)) : 30;
       }
       if (merged.autoRefreshIntervalHours !== undefined) {
         const hrs = parseInt(merged.autoRefreshIntervalHours, 10);
@@ -694,15 +702,19 @@ export class StorageService {
       }
       localStorage.setItem('fluistream_settings', JSON.stringify(merged));
       if (settings?.historyLimit !== undefined) {
-        const activeId = this.getActiveProfileId() || 'default';
-        const raw = localStorage.getItem(`fluistream_recents_${activeId}`);
-        if (raw) {
-          try {
-            const list = JSON.parse(raw);
-            if (Array.isArray(list) && list.length > merged.historyLimit) {
-              localStorage.setItem(`fluistream_recents_${activeId}`, JSON.stringify(list.slice(0, merged.historyLimit)));
-            }
-          } catch {}
+        if (merged.historyLimit === 0) {
+          this.clearRecents(false);
+        } else {
+          const activeId = this.getActiveProfileId() || 'default';
+          const raw = localStorage.getItem(`fluistream_recents_${activeId}`);
+          if (raw) {
+            try {
+              const list = JSON.parse(raw);
+              if (Array.isArray(list) && list.length > merged.historyLimit) {
+                localStorage.setItem(`fluistream_recents_${activeId}`, JSON.stringify(list.slice(0, merged.historyLimit)));
+              }
+            } catch {}
+          }
         }
       }
       // Se há perfil ativo, sincroniza configurações individuais do perfil

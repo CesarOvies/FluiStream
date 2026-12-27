@@ -7,6 +7,57 @@
 import { fetchRemoteText } from './network.js';
 
 const metadataCache = new Map();
+const adoroPosterCache = new Map();
+
+const CLASSIC_NOT_FOUND_STATUSES = new Set([400, 404, 410, 451]);
+const DNS_NOT_FOUND_RE = /(?:dns_not_found|enotfound|nxdomain|err_name_not_resolved|unknownhost|no such host|name or service not known)/i;
+const ADOROCINEMA_BAD_POSTER_RE = /(?:empty_photo|empty\.(?:jpg|png|webp)|default[_-]|no[-_]?image|placeholder|\/skin\/|logo[_-]?adorocinema|\.svg(?:$|\?))/i;
+
+export function classifyImageLoadFailure(probe) {
+  if (!probe || typeof probe !== 'object') {
+    return { isClassicNotFound: false, canTryProxy: true, reason: 'unknown' };
+  }
+  const status = Number(probe.status) || 0;
+  const contentType = String(probe.contentType || '').split(';')[0].trim().toLowerCase();
+  const contentLength = typeof probe.contentLength === 'number' ? probe.contentLength : null;
+  const error = String(probe.error || '');
+
+  if (CLASSIC_NOT_FOUND_STATUSES.has(status)) {
+    return { isClassicNotFound: true, canTryProxy: false, reason: `http_${status}` };
+  }
+  if (status >= 200 && status < 300) {
+    if (contentLength === 0) {
+      return { isClassicNotFound: true, canTryProxy: false, reason: 'empty_body' };
+    }
+    if (contentType && !contentType.startsWith('image/') && contentType !== 'application/octet-stream') {
+      return { isClassicNotFound: true, canTryProxy: false, reason: 'non_image_response' };
+    }
+  }
+  if (error && DNS_NOT_FOUND_RE.test(error)) {
+    return { isClassicNotFound: true, canTryProxy: false, reason: 'dns_not_found' };
+  }
+  return {
+    isClassicNotFound: false,
+    canTryProxy: true,
+    reason: status ? `http_${status}` : (error || 'opaque_error')
+  };
+}
+
+export function isValidAdoroCinemaPosterUrl(rawUrl) {
+  let u = String(rawUrl || '').trim();
+  if (!u || !/^https?:\/\//i.test(u)) return '';
+  if (ADOROCINEMA_BAD_POSTER_RE.test(u)) return '';
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol === 'http:' && /(?:^|\.)(?:acsta\.net|adorocinema\.com)$/i.test(parsed.hostname)) {
+      parsed.protocol = 'https:';
+      u = parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return u;
+}
 
 const KNOWN_CHANNEL_LOGOS = [
   [/\bsbt\s*news\b/i, 'https://cdn.jsdelivr.net/gh/tv-logo/tv-logos@main/countries/brazil/sbt-news-br.png'],
@@ -223,13 +274,15 @@ export function buildProxyLogoFallbackUrl(failedUrl, localProxyBase = '') {
 
 export function cleanMediaTitle(rawName) {
   const raw = String(rawName || '').trim();
-  const yearMatch = raw.match(/\((\d{4})\)/);
+  const yearMatch = raw.match(/\((\d{4})\)/) || raw.match(/\[(\d{4})\]/);
   const year = yearMatch ? yearMatch[1] : '';
   const cleaned = raw
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/\(\d{4}\)/g, ' ')
-    .replace(/\b(?:4K|UHD|FHD|HD|SD|H\.?26[45]|HEVC|DUAL|DUBLADO|LEGENDADO|CAM|WEB-?DL|BLURAY)\b/gi, ' ')
+    .replace(/\((?:dub|leg|dublado|legendado|nacional)\)/gi, ' ')
+    .replace(/\b(?:4K|UHD|FHD|HD|SD|H\.?26[45]|HEVC|DUAL|DUBLADO|LEGENDADO|DUB|LEG|NACIONAL|CAM|TS|HDRIP|WEBRIP|BDRIP|WEB-?DL|BLURAY|1080P|720P|2160P)\b/gi, ' ')
     .replace(/\s*[-–|:]\s*(?:T|S)\d+.*$/i, '')
+    .replace(/\s*[-–|]\s*(?:L|D|DUB|LEG)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
   return { title: cleaned || raw, year };
@@ -342,7 +395,10 @@ export function parseAdoroCinemaHtml(html) {
           synopsis = stripHtml(node.description);
         }
         if (!poster && node?.image) {
-          poster = typeof node.image === 'string' ? node.image : (node.image.url || '');
+          const rawImg = Array.isArray(node.image)
+            ? (typeof node.image[0] === 'string' ? node.image[0] : (node.image[0]?.url || ''))
+            : (typeof node.image === 'string' ? node.image : (node.image.url || ''));
+          poster = isValidAdoroCinemaPosterUrl(rawImg);
         }
       }
     } catch {}
@@ -369,9 +425,29 @@ export function parseAdoroCinemaHtml(html) {
   }
 
   if (!poster) {
-    const ogImg = src.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
-      || src.match(/class=["'][^"']*thumbnail-img[^"']*["'][^>]+(?:data-src|src)=["']([^"']+)["']/i);
-    if (ogImg) poster = ogImg[1].trim();
+    const thumbTags = src.matchAll(/<img\b[^>]*class=["'][^"']*thumbnail-img[^"']*["'][^>]*>/gi);
+    for (const tm of thumbTags) {
+      const tag = tm[0];
+      const srcAttr = tag.match(/\bdata-src=["']([^"']+)["']/i) || tag.match(/\bsrc=["']([^"']+)["']/i);
+      const valid = isValidAdoroCinemaPosterUrl(srcAttr?.[1] || '');
+      if (valid) {
+        poster = valid;
+        break;
+      }
+    }
+  }
+  if (!poster) {
+    const metaTags = src.matchAll(/<meta\b[^>]*>/gi);
+    for (const mm of metaTags) {
+      const tag = mm[0];
+      if (!/\bproperty=["']og:image["']/i.test(tag)) continue;
+      const contentMatch = tag.match(/\bcontent=["']([^"']+)["']/i);
+      const valid = isValidAdoroCinemaPosterUrl(contentMatch?.[1] || '');
+      if (valid) {
+        poster = valid;
+        break;
+      }
+    }
   }
 
   const linkMatch = src.match(/href=["'](\/(?:filmes\/filme|series\/serie)-\d+\/?)["']/i);
@@ -390,33 +466,40 @@ async function safeFetchJson(url) {
   }
 }
 
-async function fetchAdoroCinema(title, kind, fetchTextFn, year = '') {
-  const isNativeCapable = typeof window !== 'undefined' && Boolean(window.chrome?.webview);
-  if (!isNativeCapable && fetchTextFn === fetchRemoteText) return null;
-  try {
-    const query = year ? `${title} ${year}` : title;
-    const searchUrl = `https://www.adorocinema.com/pesquisar/?q=${encodeURIComponent(query)}`;
-    const html = await fetchTextFn(searchUrl, 8000);
-    if (!html) return null;
-
-    // Nunca extrair capa/sinopse da página de busca (ela contém banners promocionais globais e "Ops! Parece que não encontramos nada").
-    const pathPrefix = kind === 'series' ? '/series/serie-' : '/filmes/filme-';
-    const linkRe = /<a[^>]+href=["'](\/(?:filmes\/filme|series\/serie)-\d+\/?)["'][^>]*>([\s\S]*?)<\/a>/gi;
-    let bestPath = '';
-    let bestScore = -1;
-    let m;
-    while ((m = linkRe.exec(html)) !== null) {
-      const path = m[1];
-      if (!path.startsWith(pathPrefix)) continue;
-      const linkText = stripHtml(m[2]);
-      if (!linkText) continue;
-      const sc = scoreTitleMatch(linkText, title, year);
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestPath = path;
-      }
+function findBestAdoroCinemaDetailPath(html, title, kind, year = '') {
+  const pathPrefix = kind === 'series' ? '/series/serie-' : '/filmes/filme-';
+  const linkRe = /<a[^>]+href=["'](\/(?:filmes\/filme|series\/serie)-\d+\/?)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let bestPath = '';
+  let bestScore = -1;
+  let m;
+  while ((m = linkRe.exec(String(html || ''))) !== null) {
+    const path = m[1];
+    if (!path.startsWith(pathPrefix)) continue;
+    const linkText = stripHtml(m[2]);
+    if (!linkText) continue;
+    const sc = scoreTitleMatch(linkText, title, year);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestPath = path;
     }
-    if (!bestPath || bestScore < 0) return null;
+  }
+  return (bestPath && bestScore >= 0) ? bestPath : '';
+}
+
+async function fetchAdoroCinema(title, kind, fetchTextFn, year = '') {
+  if (fetchTextFn === fetchRemoteText && typeof window === 'undefined') return null;
+  try {
+    const queries = year ? [`${title} ${year}`, title] : [title];
+    let bestPath = '';
+    for (const q of queries) {
+      const searchUrl = `https://www.adorocinema.com/pesquisar/?q=${encodeURIComponent(q)}`;
+      const html = await fetchTextFn(searchUrl, 8000);
+      if (!html) continue;
+      // Nunca extrair capa/sinopse da página de busca (ela contém banners promocionais globais e "Ops! Parece que não encontramos nada").
+      bestPath = findBestAdoroCinemaDetailPath(html, title, kind, year);
+      if (bestPath) break;
+    }
+    if (!bestPath) return null;
 
     const detailHtml = await fetchTextFn(`https://www.adorocinema.com${bestPath}`, 8000);
     if (!detailHtml) return null;
@@ -424,16 +507,40 @@ async function fetchAdoroCinema(title, kind, fetchTextFn, year = '') {
     if (!detailParsed.title || scoreTitleMatch(detailParsed.title, title, year) < 0) {
       return null;
     }
-    if (detailParsed.synopsis || detailParsed.poster) {
+    const validPoster = isValidAdoroCinemaPosterUrl(detailParsed.poster);
+    if (detailParsed.synopsis || validPoster) {
       return {
         synopsis: detailParsed.synopsis,
-        poster: detailParsed.poster,
+        poster: validPoster,
         detailPath: bestPath,
         title: detailParsed.title
       };
     }
   } catch {}
   return null;
+}
+
+export async function resolveOfficialAdoroCinemaPoster(item, opts = {}) {
+  const kind = opts.kind || (item?.type === 'series' ? 'series' : (item?.type === 'live' ? 'live' : 'movie'));
+  if (kind === 'live') return '';
+
+  const rawName = item?.seriesTitle || item?.name || '';
+  const { title, year } = cleanMediaTitle(rawName);
+  if (!title) return '';
+
+  const fetchTextFn = opts.fetchText || fetchRemoteText;
+  const useCache = opts.useCache !== false && fetchTextFn === fetchRemoteText;
+  const cacheKey = `${kind}:${title.toLowerCase()}:${year}`;
+  if (useCache && adoroPosterCache.has(cacheKey)) {
+    return adoroPosterCache.get(cacheKey);
+  }
+
+  const adoro = await fetchAdoroCinema(title, kind, fetchTextFn, year);
+  const poster = isValidAdoroCinemaPosterUrl(adoro?.poster || '');
+  if (useCache) {
+    adoroPosterCache.set(cacheKey, poster);
+  }
+  return poster;
 }
 
 async function fetchItunes(title, kind, fetchJsonFn, year = '') {
@@ -607,10 +714,10 @@ export async function resolveTrailerPlayback(item, meta = null, fetchTextFn = fe
 }
 
 export async function resolveMediaMetadata(item, opts = {}) {
-  const kind = opts.kind || (item?.type === 'series' ? 'series' : 'movie');
+  const kind = opts.kind || (item?.type === 'series' ? 'series' : (item?.type === 'live' ? 'live' : 'movie'));
   const rawName = item?.seriesTitle || item?.name || '';
   const { title, year } = cleanMediaTitle(rawName);
-  const cacheKey = `${kind}:${title.toLowerCase()}:${item?.id || ''}`;
+  const cacheKey = `${kind}:${title.toLowerCase()}:${item?.id || ''}:${item?._logoFailed ? 'failed' : 'ok'}`;
   if (metadataCache.has(cacheKey)) return metadataCache.get(cacheKey);
 
   const fetchTextFn = opts.fetchText || fetchRemoteText;
@@ -631,24 +738,24 @@ export async function resolveMediaMetadata(item, opts = {}) {
   };
 
   if (kind === 'live') {
-    result.poster = resolveKnownChannelLogo(item?.name || rawName, item?.tvgId || '');
     if (!result.poster) {
-      const cleanLive = cleanMediaTitle(item?.name || rawName).title;
-      const wiki = await fetchWikipedia(cleanLive, 'series', fetchJsonFn);
-      if (wiki?.poster) result.poster = wiki.poster;
+      result.poster = resolveKnownChannelLogo(item?.name || rawName, item?.tvgId || '');
     }
     metadataCache.set(cacheKey, result);
     return result;
   }
 
-  // 1. Xtream VOD Info (para filmes)
+  // 1. Xtream VOD Info (para filmes) — só aproveita cover se a capa da lista não tiver falhado
   if (kind === 'movie' && opts.xtreamApi && item?.url) {
     const vodMatch = String(item.url).match(/\/movie\/[^/]+\/[^/]+\/(\d+)(?:\.[a-z0-9]+)?/i);
     if (vodMatch) {
       const vodInfo = await opts.xtreamApi.getVodInfo(vodMatch[1]);
       const info = vodInfo?.info || {};
       if (!result.synopsis) result.synopsis = stripHtml(info.plot || info.description || '');
-      if (!result.poster) result.poster = info.cover_big || info.movie_image || '';
+      if (!result.poster && !item?._logoFailed) {
+        const vodCover = String(info.cover_big || info.movie_image || '').trim();
+        if (vodCover && vodCover !== item?._failedLogoUrl) result.poster = vodCover;
+      }
       if (!result.youtubeId && info.youtube_trailer) {
         result.youtubeId = extractYouTubeVideoId(info.youtube_trailer);
       }
@@ -659,7 +766,7 @@ export async function resolveMediaMetadata(item, opts = {}) {
     }
   }
 
-  // 2. Fontes externas: AdoroCinema -> iTunes / TVMaze -> Wikipedia
+  // 2. Fontes externas: capa oficial EXCLUSIVAMENTE do AdoroCinema; demais fontes apenas sinopse/gênero/trailer/nota
   if (!result.synopsis || !result.poster || (kind === 'movie' && !result.youtubeId && !result.trailerUrl)) {
     const adoro = await fetchAdoroCinema(title, kind, fetchTextFn, result.year);
     if (adoro) {
@@ -668,31 +775,28 @@ export async function resolveMediaMetadata(item, opts = {}) {
     }
   }
 
-  if (!result.synopsis || !result.poster || (kind === 'movie' && !result.trailerUrl)) {
+  if (!result.synopsis || (kind === 'movie' && !result.trailerUrl)) {
     const itunes = await fetchItunes(title, kind, fetchJsonFn, result.year);
     if (itunes) {
       if (!result.synopsis && itunes.synopsis) result.synopsis = itunes.synopsis;
-      if (!result.poster && itunes.poster) result.poster = itunes.poster;
       if (!result.trailerUrl && itunes.trailerUrl) result.trailerUrl = itunes.trailerUrl;
       if (!result.genre && itunes.genre) result.genre = itunes.genre;
     }
   }
 
-  if (kind === 'series' && (!result.synopsis || !result.poster)) {
+  if (kind === 'series' && !result.synopsis) {
     const tvm = await fetchTvMaze(title, fetchJsonFn, result.year);
     if (tvm) {
       if (!result.synopsis && tvm.synopsis) result.synopsis = tvm.synopsis;
-      if (!result.poster && tvm.poster) result.poster = tvm.poster;
       if (!result.genre && tvm.genre) result.genre = tvm.genre;
       if (!result.rating && tvm.rating) result.rating = tvm.rating;
     }
   }
 
-  if (!result.synopsis || !result.poster) {
+  if (!result.synopsis) {
     const wiki = await fetchWikipedia(title, kind, fetchJsonFn);
     if (wiki) {
       if (!result.synopsis && wiki.synopsis) result.synopsis = wiki.synopsis;
-      if (!result.poster && wiki.poster) result.poster = wiki.poster;
     }
   }
 

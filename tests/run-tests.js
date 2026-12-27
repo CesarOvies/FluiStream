@@ -15,12 +15,15 @@ import { APP_VERSION, getCurrentVersion, parseCleanVersion, isNewerVersion, sele
 import { VideoPlayerController, MultiScreenController, WebGlVideoUpscaler, computeOverlayLayout, IMAGE_BOOST_MODES, IMAGE_BOOST_PRESETS, RECONNECT_BACKOFF_MS, normalizeAutoReconnectMaxRetries } from '../src/web/js/player.js';
 import {
   cleanMediaTitle,
+  classifyImageLoadFailure,
+  isValidAdoroCinemaPosterUrl,
   parseAdoroCinemaHtml,
   scoreTitleMatch,
   selectBestYouTubeTrailerFromHtml,
   resolveYouTubeTrailerId,
   resolveTrailerPlayback,
   resolveMediaMetadata,
+  resolveOfficialAdoroCinemaPoster,
   resolveKnownChannelLogo,
   normalizeLiveChannelKey,
   buildProxyLogoFallbackUrl
@@ -134,7 +137,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 306, `Esperado exatamente 306 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 316, `Esperado exatamente 316 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -1203,6 +1206,17 @@ await test('Histórico limitado e limpeza, Teste de Velocidade real e Update ape
     assert.equal(svc.getRecents().length, 0, 'clearRecents() deve limpar todo o histórico');
     assert.equal(globalThis.localStorage.getItem('fluistream_recents_other'), null, 'clearRecents() deve remover todas as chaves fluistream_recents*');
     assert.equal(svc.getWatchProgress('ch_1'), null, 'clearRecents(true) deve limpar progresso salvo');
+
+    // Limite 0 desativa gravação e limpa histórico existente
+    svc.saveSettings({ historyLimit: 5 });
+    svc.addRecent({ id: 'ch_keep', name: 'Canal Keep', url: 'http://ex.com/keep.m3u8', type: 'live' });
+    assert.equal(svc.getRecents().length, 1);
+    svc.saveSettings({ historyLimit: 0 });
+    assert.equal(svc.getHistoryLimit(), 0, 'historyLimit 0 deve ser preservado');
+    assert.equal(svc.getRecents().length, 0, 'historyLimit 0 deve limpar histórico salvo');
+    svc.addRecent({ id: 'ch_skip', name: 'Canal Skip', url: 'http://ex.com/skip.m3u8', type: 'live' });
+    assert.equal(svc.getRecents().length, 0, 'historyLimit 0 não deve gravar novo histórico');
+    assert.equal(globalThis.localStorage.getItem('fluistream_recents_default'), null, 'historyLimit 0 não deve persistir chave em localStorage');
   });
 
   for (const lang of ['pt-BR', 'en-US', 'es']) {
@@ -1215,7 +1229,9 @@ await test('Histórico limitado e limpeza, Teste de Velocidade real e Update ape
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf-8');
   const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf-8');
 
-  assert.match(html, /id="settings-history-limit-select"/);
+  assert.match(html, /id="settings-history-limit-select"[\s\S]*?<option value="0" data-i18n="settingsHistoryLimitOff">/);
+  assert.match(appJs, /String\(cfg\.historyLimit \?\? 30\)/);
+  assert.match(appJs, /cfg\.historyLimit = Number\.isFinite\(parsedHistory\) \? Math\.max\(0, Math\.min\(500, parsedHistory\)\) : 30;/);
   assert.match(html, /id="btn-clear-history"/);
   assert.match(html, /id="update-toast"[^>]*popover="manual"/, 'Deve renderizar toast persistente de atualização com popover="manual"');
   assert.match(html, /id="btn-toast-update"/);
@@ -3027,7 +3043,7 @@ https://netlez.uno:443/movie/3.mp4`;
   assert.equal(parsed.items.length, 3);
   assert.equal(parsed.items[0].name, '24h Coragem, o Cão Covarde');
   assert.equal(parsed.items[0].group, '⏰ CANAIS 24H');
-  assert.equal(parsed.items[0].logo, 'https://i0.wp.com/32q0d.xyz/images/coragem.png');
+  assert.equal(parsed.items[0].logo, 'http://32q0d.xyz/images/coragem.png');
 
   assert.equal(parsed.items[1].name, 'C3 TV');
   assert.equal(parsed.items[1].group, 'VARIEDADES');
@@ -3038,28 +3054,37 @@ https://netlez.uno:443/movie/3.mp4`;
   assert.equal(parsed.items[2].logo, 'https://image.tmdb.org/t/p/w600_and_h900_bestv2/eqw2li.jpg');
 });
 
-await test('M3UParser.normalizeLogoUrl reescreve domínios bloqueados/mortos e preserva URLs válidas', () => {
+await test('M3UParser.normalizeLogoUrl preserva URLs originais da lista sem reescrita antecipada', () => {
   assert.equal(
     M3UParser.normalizeLogoUrl('https://www.fontedecanais.io/logos/canais/espn3.png'),
-    'https://i0.wp.com/www.fontedecanais.io/logos/canais/espn3.png'
+    'https://www.fontedecanais.io/logos/canais/espn3.png'
   );
   assert.equal(
     M3UParser.normalizeLogoUrl('http://32q0d.xyz/images/logos/89c82ac7b48190d42c202057b99b354b.png'),
-    'https://i0.wp.com/32q0d.xyz/images/logos/89c82ac7b48190d42c202057b99b354b.png'
+    'http://32q0d.xyz/images/logos/89c82ac7b48190d42c202057b99b354b.png'
   );
   assert.equal(
     M3UParser.normalizeLogoUrl('https://static.wikia.nocookie.net/logopedia/images/8/8e/RB_de_televisao_2021.png/revision/latest/scale-to-width-down/200'),
-    'https://i0.wp.com/static.wikia.nocookie.net/logopedia/images/8/8e/RB_de_televisao_2021.png'
+    'https://static.wikia.nocookie.net/logopedia/images/8/8e/RB_de_televisao_2021.png/revision/latest/scale-to-width-down/200'
   );
   assert.equal(
     M3UParser.normalizeLogoUrl('http://tv.factoryiptv.com:80/images/weAvkxl0dnPevIKD8fwHjiOi6tc_small.jpg'),
-    'https://image.tmdb.org/t/p/w600_and_h900_bestv2/weAvkxl0dnPevIKD8fwHjiOi6tc.jpg'
+    'http://tv.factoryiptv.com:80/images/weAvkxl0dnPevIKD8fwHjiOi6tc_small.jpg'
   );
-  assert.equal(M3UParser.normalizeLogoUrl('https://s10.aconvert.com/convert/p3r68-cdx67/a8b7t-9ep3d.png'), '');
-  assert.equal(M3UParser.normalizeLogoUrl('https://easypr1.com/logos/cancao_nova.png'), '');
+  assert.equal(
+    M3UParser.normalizeLogoUrl('https://s10.aconvert.com/convert/p3r68-cdx67/a8b7t-9ep3d.png'),
+    'https://s10.aconvert.com/convert/p3r68-cdx67/a8b7t-9ep3d.png'
+  );
+  assert.equal(
+    M3UParser.normalizeLogoUrl('https://easypr1.com/logos/cancao_nova.png'),
+    'https://easypr1.com/logos/cancao_nova.png'
+  );
   assert.equal(M3UParser.normalizeLogoUrl('https://cdn.guiademarcas.globo/logo_globo_corporativa_restrita_branco.png'), 'https://cdn.guiademarcas.globo/logo_globo_corporativa_restrita_branco.png');
   assert.equal(M3UParser.normalizeLogoUrl('http://iptv.example.com:8080/logo.png'), 'http://iptv.example.com:8080/logo.png');
   assert.equal(M3UParser.normalizeLogoUrl('http://192.168.1.10/logo.png'), 'http://192.168.1.10/logo.png');
+  assert.equal(M3UParser.normalizeLogoUrl(''), '');
+  assert.equal(M3UParser.normalizeLogoUrl('assets/logo.svg'), '');
+  assert.equal(M3UParser.normalizeLogoUrl('ftp://invalid/logo.png'), '');
 });
 
 await test('resolveKnownChannelLogo, EPGParser.getChannelIcon e fallback de irmãos resolvem canais ao vivo sem logo', async () => {
@@ -3131,6 +3156,10 @@ await test('resolveKnownChannelLogo, EPGParser.getChannelIcon e fallback de irm�
   const inst = new LogoApp();
   inst._ensurePlaylistIndexes();
   assert.equal(inst._getCachedPoster(inst.playlist.items[1], false), 'https://logodownload.org/wp-content/uploads/2018/12/cancao-nova-logo.png');
+  // c3 possui URL original da lista -> preserva até falhar
+  assert.equal(inst._getCachedPoster(inst.playlist.items[2], false), 'https://s10.aconvert.com/convert/p3r68-cdx67/a8b7t-9ep3d.png');
+  inst.playlist.items[2]._failedLogoUrl = 'https://s10.aconvert.com/convert/p3r68-cdx67/a8b7t-9ep3d.png';
+  inst.playlist.items[2]._logoFailed = true;
   assert.match(inst._getCachedPoster(inst.playlist.items[2], false), /^https:\/\/cdn\.jsdelivr\.net\/gh\/tv-logo\/tv-logos/);
 
   const mainActivityKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
@@ -6071,6 +6100,636 @@ await test('Bug 6: Sinopse de filme/série preserva capa original e ignora banne
   assert.equal(healed.has('movie:shrek'), false);
   assert.equal(healed.get('movie:matrix'), 'https://iptv.example/matrix.jpg');
   assert.equal(healed.get('live:globo'), 'https://cdn.tv/globo.png');
+});
+
+await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCinema para filmes/séries e evita Wikipedia/proxies em 404', async () => {
+  // 1. Classificação de erros de carregamento de imagem
+  for (const status of [400, 404, 410, 451]) {
+    const cls = classifyImageLoadFailure({ status, contentType: 'text/html', contentLength: 100, error: '' });
+    assert.equal(cls.isClassicNotFound, true, `Status ${status} deve ser not found clássico`);
+    assert.equal(cls.canTryProxy, false, `Status ${status} não deve retentar em proxy`);
+  }
+  assert.equal(classifyImageLoadFailure({ status: 200, contentType: 'text/html', contentLength: 1200, error: '' }).isClassicNotFound, true);
+  assert.equal(classifyImageLoadFailure({ status: 200, contentType: 'image/jpeg', contentLength: 0, error: '' }).isClassicNotFound, true);
+  assert.equal(classifyImageLoadFailure({ status: 0, contentType: '', contentLength: null, error: 'DNS_NOT_FOUND' }).isClassicNotFound, true);
+  assert.equal(classifyImageLoadFailure({ status: 0, contentType: '', contentLength: null, error: 'net::ERR_NAME_NOT_RESOLVED' }).isClassicNotFound, true);
+
+  for (const probe of [
+    { status: 403, contentType: 'text/html', contentLength: 500, error: '' },
+    { status: 502, contentType: '', contentLength: null, error: '' },
+    { status: 0, contentType: '', contentLength: null, error: 'OPAQUE_ERROR' }
+  ]) {
+    const cls = classifyImageLoadFailure(probe);
+    assert.equal(cls.isClassicNotFound, false);
+    assert.equal(cls.canTryProxy, true);
+  }
+
+  // 2. Validação de poster AdoroCinema e extração priorizada
+  assert.equal(isValidAdoroCinemaPosterUrl('https://br.web.img3.acsta.net/c_310_420/medias/nmedia/empty_photo.jpg'), '');
+  assert.equal(isValidAdoroCinemaPosterUrl('https://www.adorocinema.com/skin/logo.svg'), '');
+  assert.equal(
+    isValidAdoroCinemaPosterUrl('http://br.web.img3.acsta.net/pictures/23/04/05/12/34/567890.jpg'),
+    'https://br.web.img3.acsta.net/pictures/23/04/05/12/34/567890.jpg'
+  );
+  const parsedDetail = parseAdoroCinemaHtml(`
+    <html><head>
+      <meta content="https://br.web.img2.acsta.net/og-fallback.jpg" property="og:image" />
+      <script type="application/ld+json">{"name":"Interestelar","image":["https://br.web.img3.acsta.net/empty_photo.jpg"]}</script>
+    </head><body>
+      <img alt="Interestelar" class="thumbnail-img" data-src="http://br.web.img3.acsta.net/official-poster.jpg" />
+    </body></html>
+  `);
+  assert.equal(parsedDetail.poster, 'https://br.web.img3.acsta.net/official-poster.jpg');
+
+  // 3. resolveOfficialAdoroCinemaPoster: retry sem ano e bloqueio para live
+  const seenUrls = [];
+  const moviePoster = await resolveOfficialAdoroCinemaPoster(
+    { id: 'mv_inter', name: 'Interestelar (2014) [DUBLADO]', type: 'movie' },
+    {
+      useCache: false,
+      fetchText: async (url) => {
+        seenUrls.push(url);
+        if (url.includes('2014')) return '<html><body>sem resultados</body></html>';
+        if (url.includes('/pesquisar/')) {
+          return '<html><body><a href="/filmes/filme-114782/">Interestelar</a></body></html>';
+        }
+        if (url.includes('/filmes/filme-114782/')) {
+          return '<html><head><meta property="og:title" content="Interestelar" /><meta property="og:image" content="https://br.web.img3.acsta.net/interestelar.jpg" /></head></html>';
+        }
+        return '';
+      }
+    }
+  );
+  assert.equal(moviePoster, 'https://br.web.img3.acsta.net/interestelar.jpg');
+  assert.equal(seenUrls.some(u => u.includes('2014')), true);
+  assert.equal(seenUrls.some(u => !u.includes('2014') && u.includes('/pesquisar/')), true);
+  assert.equal(await resolveOfficialAdoroCinemaPoster({ id: 'ch_1', name: 'ESPN', type: 'live' }, {
+    fetchText: async () => { throw new Error('Não deve buscar AdoroCinema para canal ao vivo'); }
+  }), '');
+
+  // 4. resolveMediaMetadata não usa capas de iTunes/TVMaze/Wikipedia e não chama Wikipedia para live
+  let wikiCalledForLive = false;
+  const liveMeta = await resolveMediaMetadata(
+    { id: 'lv_unknown_xyz', name: 'Canal Regional Inexistente 999', type: 'live', logo: '' },
+    {
+      fetchJson: async (url) => {
+        if (url.includes('wikipedia.org')) wikiCalledForLive = true;
+        return { originalimage: { source: 'https://upload.wikimedia.org/fake.png' } };
+      }
+    }
+  );
+  assert.equal(wikiCalledForLive, false, 'Live não deve consultar Wikipedia');
+  assert.equal(liveMeta.poster, '');
+
+  const movieNoAdoro = await resolveMediaMetadata(
+    { id: 'mv_only_itunes', name: 'Filme Exclusivo Teste (2022)', type: 'movie', logo: '', _logoFailed: true },
+    {
+      fetchText: async () => '',
+      fetchJson: async (url) => {
+        if (url.includes('itunes.apple.com')) {
+          return {
+            results: [{
+              trackName: 'Filme Exclusivo Teste',
+              releaseDate: '2022-01-01',
+              longDescription: 'Sinopse do iTunes válida.',
+              artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+              primaryGenreName: 'Drama'
+            }]
+          };
+        }
+        return {};
+      }
+    }
+  );
+  assert.equal(movieNoAdoro.poster, '', 'Capa não deve vir do iTunes');
+  assert.equal(movieNoAdoro.synopsis, 'Sinopse do iTunes válida.');
+
+  const seriesNoAdoro = await resolveMediaMetadata(
+    { id: 'sr_only_tvmaze', name: 'Serie Exclusiva Teste (2021)', type: 'series', logo: '', _logoFailed: true },
+    {
+      fetchText: async () => '',
+      fetchJson: async (url) => {
+        if (url.includes('tvmaze.com')) {
+          return {
+            name: 'Serie Exclusiva Teste',
+            premiered: '2021-05-10',
+            summary: '<p>Sinopse TVMaze válida.</p>',
+            image: { original: 'https://static.tvmaze.com/uploads/images/original_untouched/fake.jpg' },
+            genres: ['Drama']
+          };
+        }
+        return {};
+      }
+    }
+  );
+  assert.equal(seriesNoAdoro.poster, '', 'Capa não deve vir do TVMaze');
+  assert.equal(seriesNoAdoro.synopsis, 'Sinopse TVMaze válida.');
+
+  // 5. Fluxo handleMediaImageError em app.js: 404 pula proxy; 403 tenta proxy; _enqueuePosterPreload ignora live
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const extractMethod = (name) => {
+    const sig = appJs.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = appJs.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = appJs.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? appJs.length : start + sig.length + nextMatch;
+    return appJs.slice(start, end);
+  };
+
+  let probeResp = { status: 404, contentType: 'text/html', contentLength: 100, error: '' };
+  const preloaded = [];
+  const Harness = new Function(
+    'ItemType',
+    'probeImageUrlStatus',
+    'classifyImageLoadFailure',
+    'buildProxyLogoFallbackUrl',
+    `return class {
+      constructor() {
+        this._posterCacheMap = new Map();
+        this._posterPreloadQueue = [];
+        this._posterPreloadQueuedKeys = new Set();
+        this._saved = 0;
+      }
+      _savePosterCache() { this._saved++; }
+      _drainPosterPreloadQueue() {}
+      _getCachedPoster(entry) { return entry._syncFallback || ''; }
+      ${extractMethod('_isFailedLogoUrl')}
+      ${extractMethod('_markFailedLogoUrl')}
+      ${extractMethod('_getPosterCacheKey')}
+      ${extractMethod('handleMediaImageError')}
+      ${extractMethod('_enqueuePosterPreload')}
+    };`
+  )(
+    ItemType,
+    async () => probeResp,
+    classifyImageLoadFailure,
+    buildProxyLogoFallbackUrl
+  );
+
+  const makeImg = (src) => {
+    const state = { src, dataset: {} };
+    return {
+      get src() { return state.src; },
+      set src(v) { state.src = v; },
+      dataset: state.dataset,
+      getAttribute(k) { return k === 'src' ? state.src : null; }
+    };
+  };
+
+  const h = new Harness();
+  h._enqueuePosterPreload = function (batch, isSeries) {
+    preloaded.push(...batch.map(x => ({ id: x.id, isSeries })));
+  };
+
+  // 404 -> pula proxy e enfileira AdoroCinema para filme
+  probeResp = { status: 404, contentType: 'text/html', contentLength: 10, error: '' };
+  const mv404 = { id: 'm404', name: 'Matrix (1999)', type: ItemType.MOVIE, logo: 'https://cdn.iptv/404.jpg' };
+  const img404 = makeImg(mv404.logo);
+  await h.handleMediaImageError(img404, mv404, false);
+  assert.equal(mv404._logoFailed, true);
+  assert.equal(mv404._proxyTried, 99);
+  assert.equal(img404.src, 'assets/logo.svg');
+  assert.deepEqual(preloaded, [{ id: 'm404', isSeries: false }]);
+
+  // 403 -> tenta proxy primeiro (não marca _logoFailed ainda)
+  preloaded.length = 0;
+  probeResp = { status: 403, contentType: 'text/html', contentLength: 100, error: '' };
+  const mv403 = { id: 'm403', name: 'Duna (2021)', type: ItemType.MOVIE, logo: 'https://cdn.iptv/403.jpg' };
+  const img403 = makeImg(mv403.logo);
+  await h.handleMediaImageError(img403, mv403, false);
+  assert.equal(Boolean(mv403._logoFailed), false);
+  assert.match(img403.src, /^https:\/\/wsrv\.nl\/\?url=/);
+  assert.equal(preloaded.length, 0);
+
+  // _enqueuePosterPreload real ignora canais live e enfileira apenas filme/série sem logo
+  const hReal = new Harness();
+  hReal._enqueuePosterPreload([
+    { id: 'lv_1', name: 'Canal X', type: ItemType.LIVE, logo: '' },
+    { id: 'mv_1', name: 'Filme Y', type: ItemType.MOVIE, logo: '' },
+    { id: 'sr_1', seriesTitle: 'Serie Z', type: ItemType.SERIES, logo: '' }
+  ], false);
+  assert.deepEqual(
+    hReal._posterPreloadQueue.map(t => `${t.kind}:${t.entry.id}`),
+    ['movie:mv_1', 'series:sr_1']
+  );
+
+  // 6. Verificações nativas C#/Kotlin e sincronia Android/Web
+  for (const rel of ['js/m3u-parser.js', 'js/network.js', 'js/media-metadata.js', 'js/app.js', 'index.html']) {
+    const webContent = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidContent = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidContent, webContent, `Asset Android ${rel} fora de sincronia`);
+  }
+  const nativeBridgeCs = readFileSync(resolve(rootDir, 'src/desktop/NativeBridge.cs'), 'utf8');
+  const nativeBridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
+  const mainActivityKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
+  assert.match(nativeBridgeCs, /ProbeUrlStatusAsync\s*\(/);
+  assert.match(nativeBridgeKt, /fun probeUrlStatus\s*\(/);
+  assert.match(mainActivityKt, /fun probeUrlStatusDirectly\s*\(/);
+  assert.match(mainActivityKt, /isClassicNotFound/);
+  assert.doesNotMatch(readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8'), /id="channel-actions-logo"[^>]*onerror=/);
+});
+
+await test('Modal de sinopse (filme/série) exibe spinner nativo sem texto enquanto carrega metadados e cancela ao fechar/trocar', async () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // 1. Markup semântico sem texto visível
+  const loadingBlockMatch = html.match(/<div class="series-desc-loading hidden" id="series-modal-desc-loading">([\s\S]*?)<\/div>/);
+  assert.ok(loadingBlockMatch, '#series-modal-desc-loading deve existir em index.html');
+  assert.match(loadingBlockMatch[1], /<progress\s+class="loading-spinner"\s+aria-label="[^"]+"\s*><\/progress>/);
+  assert.equal(loadingBlockMatch[1].replace(/<[^>]+>/g, '').trim(), '', 'Container do spinner não deve ter texto visível');
+
+  // 2. CSS moderno + fallbacks Chromium 83 / forced-colors / prefers-reduced-motion
+  assert.match(css, /progress\.loading-spinner:indeterminate/);
+  assert.match(css, /@supports \(background-clip: border-area\)/);
+  assert.match(css, /@supports not \(background-clip: border-area\)/);
+  assert.match(css, /-webkit-mask-image:\s*radial-gradient/);
+  assert.match(css, /mask-image:\s*radial-gradient/);
+  assert.match(css, /@media \(forced-colors: active\)/);
+  assert.match(css, /forced-color-adjust:\s*none/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /transform:\s*rotate\(360deg\)/);
+
+  // 3. Fluxo comportamental: spinner liga sem piscar movieNoSynopsis, desliga com sinopse ou vazio, e ignora resposta atrasada
+  const extractMethod = (name) => {
+    const sig = appJs.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = appJs.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = appJs.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? appJs.length : start + sig.length + nextMatch;
+    return appJs.slice(start, end);
+  };
+
+  const makeEl = (initialClasses = []) => {
+    const classes = new Set(initialClasses);
+    const attrs = new Map();
+    const spinner = { setAttribute: (k, v) => attrs.set(`spinner:${k}`, v) };
+    return {
+      textContent: '',
+      src: '',
+      innerHTML: '',
+      referrerPolicy: '',
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, v),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      querySelector: (sel) => (sel === 'progress.loading-spinner' ? spinner : null)
+    };
+  };
+
+  let pendingResolve = null;
+  const fakeResolveMeta = () => new Promise((res) => { pendingResolve = res; });
+  const fakeI18n = {
+    get: (k) => ({ loading: 'Carregando...', movieInformation: 'FILME', movieNoSynopsis: 'Sinopse indisponível' }[k] || k)
+  };
+  const ModalHarness = new Function(
+    'i18n',
+    'resolveMediaMetadata',
+    `return class {
+      constructor() {
+        this._detailModalLoadToken = 0;
+        this._posterCacheMap = new Map();
+        this.dom = {
+          modalSeries: null,
+          seriesModalHeading: null,
+          btnMovieTrailer: null,
+          btnSeriesSeasonSelect: null,
+          seasonsPopup: null,
+          seriesTabsBar: null,
+          seriesEpisodesContainer: null,
+          seriesPoster: null,
+          seriesTitle: null,
+          seriesGenre: null,
+          seriesStats: null,
+          seriesDesc: null,
+          seriesDescLoading: null
+        };
+      }
+      closeInlineTrailer() {}
+      openModal(m) { m.classList.remove('hidden'); }
+      formatDuration() { return '1h 30m'; }
+      _buildActiveXtreamApi() { return null; }
+      _getPosterCacheKey(e) { return 'movie:' + e.id; }
+      _savePosterCache() {}
+      _applyResolvedPosterToDom() {}
+      ${extractMethod('setDetailModalLoading')}
+      ${extractMethod('openMovieDetailModal')}
+    };`
+  )(fakeI18n, fakeResolveMeta);
+
+  const inst = new ModalHarness();
+  inst.dom.modalSeries = makeEl(['hidden']);
+  inst.dom.seriesModalHeading = makeEl();
+  inst.dom.btnMovieTrailer = makeEl(['hidden']);
+  inst.dom.btnSeriesSeasonSelect = makeEl();
+  inst.dom.seasonsPopup = makeEl();
+  inst.dom.seriesTabsBar = makeEl();
+  inst.dom.seriesEpisodesContainer = makeEl();
+  inst.dom.seriesPoster = makeEl();
+  inst.dom.seriesTitle = makeEl();
+  inst.dom.seriesGenre = makeEl();
+  inst.dom.seriesStats = makeEl();
+  inst.dom.seriesDesc = makeEl();
+  inst.dom.seriesDescLoading = makeEl(['hidden']);
+
+  // Filme sem sinopse -> exibe spinner, esconde texto e não pisca "Sinopse indisponível"
+  const p1 = inst.openMovieDetailModal({ id: 'mv_1', name: 'Teste 1', logo: 'https://img/ok.jpg', duration: 0 });
+  assert.equal(inst.dom.seriesDescLoading.classList.contains('hidden'), false, 'Spinner deve ficar visível enquanto carrega');
+  assert.equal(inst.dom.seriesDesc.classList.contains('hidden'), true, 'Parágrafo de sinopse deve ficar oculto enquanto carrega');
+  assert.equal(inst.dom.seriesDesc.textContent, '', 'Não deve piscar movieNoSynopsis durante carregamento');
+  assert.equal(inst.dom.modalSeries.getAttribute('aria-busy'), 'true');
+  pendingResolve({ synopsis: 'Sinopse real carregada!', poster: '', genre: 'Drama' });
+  await p1;
+  assert.equal(inst.dom.seriesDescLoading.classList.contains('hidden'), true, 'Spinner deve sumir ao terminar');
+  assert.equal(inst.dom.seriesDesc.classList.contains('hidden'), false, 'Sinopse deve aparecer ao terminar');
+  assert.equal(inst.dom.seriesDesc.textContent, 'Sinopse real carregada!');
+  assert.equal(inst.dom.modalSeries.getAttribute('aria-busy'), 'false');
+
+  // Resposta vazia -> exibe fallback após terminar
+  const p2 = inst.openMovieDetailModal({ id: 'mv_2', name: 'Teste 2', logo: 'https://img/ok2.jpg', duration: 0 });
+  assert.equal(inst.dom.seriesDescLoading.classList.contains('hidden'), false);
+  pendingResolve({ synopsis: '', poster: '', genre: '' });
+  await p2;
+  assert.equal(inst.dom.seriesDescLoading.classList.contains('hidden'), true);
+  assert.equal(inst.dom.seriesDesc.textContent, 'Sinopse indisponível');
+
+  // Resposta atrasada de modal anterior não sobrescreve novo item
+  let firstResolve;
+  const pOld = inst.openMovieDetailModal({ id: 'mv_old', name: 'Antigo', logo: 'https://img/old.jpg', duration: 0 });
+  firstResolve = pendingResolve;
+  const pNew = inst.openMovieDetailModal({ id: 'mv_new', name: 'Novo', logo: 'https://img/new.jpg', duration: 0 });
+  pendingResolve({ synopsis: 'Sinopse Nova', poster: '', genre: '' });
+  await pNew;
+  firstResolve({ synopsis: 'Sinopse Antiga', poster: '', genre: '' });
+  await pOld;
+  assert.equal(inst.dom.seriesDesc.textContent, 'Sinopse Nova');
+
+  // 4. Sincronia Android/Web
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js']) {
+    const webContent = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidContent = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidContent, webContent, `Asset Android ${rel} fora de sincronia`);
+  }
+});
+
+await test('EPG enxuto sem repetição, navegação D-Pad/setas até EPG e botão ✕, Opções no Android e ranking de fontes EPG com curto-circuito', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const playerJs = readFileSync(resolve(rootDir, 'src/web/js/player.js'), 'utf8');
+
+  const extractMethod = (src, name) => {
+    const sig = src.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = src.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = src.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? src.length : start + sig.length + nextMatch;
+    return src.slice(start, end);
+  };
+
+  // 1. Markup & CSS para ranking EPG, checkbox de EPG embutida e menu Opções no Android
+  assert.match(html, /id="chk-edit-use-embedded-epg"/);
+  assert.match(html, /data-i18n="epgSourcesRankingHint"/);
+  assert.match(css, /body\.is-android-app \.player-tools-menu:not\(\.hidden\)/);
+  assert.match(css, /z-index:\s*9500/);
+  assert.match(css, /\.player-epg-extended-header\.hidden/);
+  assert.match(css, /\.player-epg-extended-item:focus/);
+  assert.match(css, /\.epg-source-actions \.btn-secondary:focus/);
+
+  // 2. Navegação espacial inclui abas/itens de EPG e botões das fontes EPG (▲/▼/✕)
+  assert.match(appJs, /'\.player-epg-tab-btn'/);
+  assert.match(appJs, /'\.player-epg-extended-item'/);
+  assert.match(appJs, /'\.epg-prog-chip'/);
+  assert.match(appJs, /'\.epg-source-row button'/);
+  assert.match(appJs, /'\.epg-source-row input:not\(\[type="hidden"\]\)'/);
+
+  // 3. Player: setOverlayVisible(false) bloqueia reportLayout() de reexibir overlay nativo no Android
+  assert.match(playerJs, /this\._overlayHiddenByUi = false;/);
+  assert.match(playerJs, /this\._overlayHiddenByUi = !visible;/);
+  assert.match(playerJs, /const isVisible = !this\.isStopped && !this\._overlayHiddenByUi && layout\.visible;/);
+
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  let lastAndroidLayout = null;
+  try {
+    globalThis.document = {
+      body: { classList: { contains: () => false } },
+      querySelector: () => null,
+      getElementById: () => null
+    };
+    globalThis.window = {
+      innerHeight: 720,
+      devicePixelRatio: 1,
+      androidBridge: {
+        updatePlayerLayout: (x, y, w, h, vis) => { lastAndroidLayout = { x, y, w, h, vis }; }
+      }
+    };
+    const fakePlayer = {
+      isStopped: false,
+      _overlayHiddenByUi: false,
+      currentEngine: 'hls',
+      container: {
+        closest: () => null,
+        getBoundingClientRect: () => ({ left: 10, top: 20, right: 310, bottom: 220, width: 300, height: 200 })
+      },
+      notifyNativeVlc: () => {},
+      setOverlayVisible: VideoPlayerController.prototype.setOverlayVisible,
+      reportLayout: VideoPlayerController.prototype.reportLayout
+    };
+    fakePlayer.setOverlayVisible(false);
+    assert.equal(lastAndroidLayout.vis, false);
+    fakePlayer.reportLayout();
+    assert.equal(lastAndroidLayout.vis, false, 'reportLayout não pode reexibir overlay quando _overlayHiddenByUi=true');
+    fakePlayer.setOverlayVisible(true);
+    assert.equal(lastAndroidLayout.vis, true);
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+
+  // 4. EPG enxuto no modo channel (não repete horário, título nem header GRADE DE PROGRAMAÇÃO)
+  const makeEl = (initialClasses = []) => {
+    const classes = new Set(initialClasses);
+    const attrs = new Map();
+    return {
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      style: {},
+      dataset: {},
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, v),
+      getAttribute: (k) => attrs.get(k) ?? null
+    };
+  };
+
+  const now = Date.now();
+  const curProg = {
+    title: 'Brilho Eterno',
+    desc: 'Sinopse do filme.',
+    start: new Date(now - 600000),
+    stop: new Date(now + 1800000),
+    formattedStart: '12:25',
+    formattedStop: '14:20',
+    remainingMinutes: 30,
+    progress: 25
+  };
+  const EpgDisplayHarness = runInNewContext(`(class {
+    constructor() {
+      this.currentPlayingItem = { id: 'ch1', name: 'TC TOUCH FHD', tvgId: 'tc.touch', type: 'live' };
+      this.browseEpgMode = 'channel';
+      this._lastExtendedEpgSig = '';
+      this.epg = {
+        timeshiftHours: 0,
+        channels: new Map([['tc.touch', {}]]),
+        getCurrentProgram: () => curProg,
+        getChannelPrograms: () => [curProg],
+        formatTime: () => '12:25'
+      };
+      this.dom = {
+        playerSection: { parentElement: { classList: makeEl().classList } },
+        playerTimelineRow: makeEl(['hidden']),
+        playerEpgCard: makeEl(['hidden']),
+        playerEpgExtendedHeader: makeEl(),
+        btnEpgModeChannel: makeEl(),
+        btnEpgModeAll: makeEl(),
+        inputBrowseEpgSearch: makeEl(),
+        currentProgramTitle: makeEl(),
+        currentProgramTime: makeEl(),
+        currentProgramRemaining: makeEl(),
+        currentProgramProgress: makeEl(),
+        progressThumb: makeEl(),
+        playerEpgExtendedList: makeEl(),
+        playerEpgExtendedCount: makeEl(),
+        browseEpgLoadMoreWrap: makeEl(['hidden'])
+      };
+    }
+    escapeHtml(s) { return String(s || ''); }
+    ${extractMethod(appJs, 'updateCurrentEpgDisplay')}
+  })`, { curProg, makeEl, ItemType: { LIVE: 'live' }, i18n: { get: (k) => k }, document: { activeElement: null } });
+
+  const epgApp = new EpgDisplayHarness();
+  epgApp.updateCurrentEpgDisplay();
+  assert.equal(epgApp.dom.currentProgramTime.classList.contains('hidden'), true, 'Horário no topo deve ficar oculto');
+  assert.equal(epgApp.dom.currentProgramTitle.classList.contains('hidden'), true, 'Título duplicado no topo deve ficar oculto no modo channel');
+  assert.equal(epgApp.dom.playerEpgExtendedHeader.classList.contains('hidden'), true, 'Header redundante deve ficar oculto no modo channel');
+
+  epgApp.browseEpgMode = 'all';
+  epgApp._collectLiveEpgRows = () => [{ ch: epgApp.currentPlayingItem, cur: curProg, upcoming: [] }];
+  epgApp._buildLiveEpgChannelRowsHtml = () => '<div>row</div>';
+  epgApp.updateCurrentEpgDisplay();
+  assert.equal(epgApp.dom.currentProgramTime.classList.contains('hidden'), true, 'Horário no topo também oculto no modo all');
+  assert.equal(epgApp.dom.currentProgramTitle.classList.contains('hidden'), false, 'Título visível no modo all');
+  assert.equal(epgApp.dom.playerEpgExtendedHeader.classList.contains('hidden'), false, 'Busca/header visível no modo all');
+
+  // 5. Ranking EPG: moveEpgSource, disable embedded EPG, e refreshAllEpgSources curto-circuita na primeira fonte válida
+  const validXml1 = '<tv><channel id="c1"><display-name>Canal 1</display-name></channel></tv>';
+  const validXml2 = '<tv><channel id="c2"><display-name>Canal 2</display-name></channel><channel id="c3"><display-name>Canal 3</display-name></channel></tv>';
+  let fetchedUrls = [];
+  let savedSourcesByProf = new Map();
+  let profiles = [{ id: 'p1', name: 'P1', useEmbeddedEpg: true, embeddedEpgUrl: 'https://emb.example/epg.xml', epgUrl: 'https://emb.example/epg.xml' }];
+  savedSourcesByProf.set('p1', [
+    { url: 'https://ext.example/epg.xml', enabled: true, status: 'pending', channels: 0, isEmbedded: false },
+    { url: 'https://emb.example/epg.xml', enabled: true, status: 'pending', channels: 0, isEmbedded: true }
+  ]);
+  const fakeStorage = {
+    getActiveProfileId: () => 'p1',
+    getActiveProfile: () => profiles[0],
+    getProfiles: () => profiles,
+    saveProfile: (p) => { profiles[0] = p; },
+    getEpgSources: (id) => (savedSourcesByProf.get(id) || []).map(x => ({ ...x })),
+    saveEpgSources: (list, id) => { savedSourcesByProf.set(id, list.map(x => ({ ...x }))); },
+    saveEpg: async () => {},
+    savePlaylist: async () => {}
+  };
+  let failUrl = '';
+  const RankingHarness = runInNewContext(`(class {
+    constructor() {
+      this.epg = new EPGParser();
+      this.playlist = { epgUrl: 'https://emb.example/epg.xml', items: [] };
+      this.dom = { epgSourcesList: null, inputEpgSourceUrl: null };
+      this._epgRankingDirty = false;
+    }
+    escapeHtml(s) { return String(s || ''); }
+    updateCurrentEpgDisplay() {}
+    renderHomeHub() {}
+    renderEpgTimeline() {}
+    renderEpgSources() {}
+    addAppNotification() {}
+    ${extractMethod(appJs, 'getResolvedEpgSources')}
+    ${extractMethod(appJs, 'moveEpgSource')}
+    ${extractMethod(appJs, 'toggleEpgSourceAt')}
+    ${extractMethod(appJs, 'removeEpgSourceAt')}
+    ${extractMethod(appJs, 'refreshAllEpgSources')}
+  })`, {
+    storage: fakeStorage,
+    EPGParser,
+    i18n: { get: (k) => k },
+    fetchRemoteText: async (url) => {
+      fetchedUrls.push(url);
+      if (url === failUrl) throw new Error('404');
+      return url.includes('ext.example') ? validXml1 : validXml2;
+    }
+  });
+
+  const rk = new RankingHarness();
+  await rk.refreshAllEpgSources({ background: true });
+  assert.deepEqual(fetchedUrls, ['https://ext.example/epg.xml'], 'Deve parar na #1 e não baixar a #2');
+  assert.equal(savedSourcesByProf.get('p1')[0].status, 'active');
+  assert.equal(savedSourcesByProf.get('p1')[1].status, 'standby');
+
+  // Falha na #1 -> cai automaticamente para #2
+  fetchedUrls = [];
+  failUrl = 'https://ext.example/epg.xml';
+  await rk.refreshAllEpgSources({ background: true });
+  assert.deepEqual(fetchedUrls, ['https://ext.example/epg.xml', 'https://emb.example/epg.xml']);
+  assert.equal(savedSourcesByProf.get('p1')[0].status, 'failed');
+  assert.equal(savedSourcesByProf.get('p1')[1].status, 'active');
+
+  // Subir a fonte embutida para #1
+  failUrl = '';
+  fetchedUrls = [];
+  await rk.moveEpgSource(1, -1);
+  assert.equal(savedSourcesByProf.get('p1')[0].url, 'https://emb.example/epg.xml');
+  await rk.refreshAllEpgSources({ background: true });
+  assert.deepEqual(fetchedUrls, ['https://emb.example/epg.xml'], 'Após subir no ranking, #1 deve ser a embutida');
+
+  // Desativar fonte embutida persiste useEmbeddedEpg=false e usa #2
+  fetchedUrls = [];
+  await rk.toggleEpgSourceAt(0, false);
+  assert.equal(profiles[0].useEmbeddedEpg, false);
+  assert.deepEqual(fetchedUrls, ['https://ext.example/epg.xml']);
+
+  // Remover fonte embutida garante que getResolvedEpgSources não a reinsere
+  await rk.removeEpgSourceAt(0);
+  assert.equal(rk.getResolvedEpgSources('p1').some(s => s.url === 'https://emb.example/epg.xml'), false);
+
+  // 6. Sincronia Android/Web dos 6 arquivos alterados
+  for (const rel of ['index.html', 'css/style.css', 'js/localization.js', 'js/storage.js', 'js/player.js', 'js/app.js']) {
+    const webContent = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidContent = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidContent, webContent, `Asset Android ${rel} fora de sincronia`);
+  }
 });
 
 console.log(`\n========================================`);

@@ -710,6 +710,7 @@ export class VideoPlayerController {
     this.currentAudioTrack = -1;
     this.currentSubtitleTrack = -1;
     this.isStopped = true;
+    this._overlayHiddenByUi = false;
     this._inNativeFullscreen = false;
     this._resumeAfterFullscreen = false;
     this._fullscreenResumeTimer = null;
@@ -964,7 +965,7 @@ export class VideoPlayerController {
     if (!hasAndroidLayout && !hasDesktopVlc) return;
 
     const layout = computeOverlayLayout(this.container, 1);
-    const isVisible = !this.isStopped && layout.visible;
+    const isVisible = !this.isStopped && !this._overlayHiddenByUi && layout.visible;
 
     if (hasAndroidLayout) {
       try {
@@ -987,6 +988,7 @@ export class VideoPlayerController {
   }
 
   setOverlayVisible(visible) {
+    this._overlayHiddenByUi = !visible;
     const hasAndroidLayout = typeof window !== 'undefined' && typeof window.androidBridge?.updatePlayerLayout === 'function';
     const hasDesktopVlc = this.currentEngine === 'vlc' && typeof window !== 'undefined' && Boolean(window.chrome?.webview);
     if (!hasAndroidLayout && !hasDesktopVlc) return;

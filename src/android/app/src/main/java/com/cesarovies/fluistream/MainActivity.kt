@@ -45,6 +45,8 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
+import org.json.JSONObject
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.HostnameVerifier
@@ -490,7 +492,11 @@ class MainActivity : AppCompatActivity() {
             val res = executeInterceptRequest(candidate, method, request, isImageRequest)
             if (res != null) {
                 val status = res.statusCode
-                if (status in 200..399 || candidate == candidates.last()) {
+                val isClassicNotFound = status == 400 || status == 404 || status == 410 || status == 451
+                val mime = res.mimeType?.lowercase().orEmpty()
+                val isSoftNotFound = isImageRequest && status in 200..299 &&
+                    (mime.startsWith("text/") || mime == "application/json" || mime == "application/xml")
+                if (status in 200..399 || isClassicNotFound || isSoftNotFound || candidate == candidates.last()) {
                     return res
                 }
                 runCatching { res.data?.close() }
@@ -499,6 +505,89 @@ class MainActivity : AppCompatActivity() {
 
         Log.w("FluiStream", "shouldInterceptRequest remote fetch failed for $uri")
         return null
+    }
+
+    fun probeUrlStatusDirectly(url: String, timeoutMs: Int = 4_000): String {
+        val safeUrl = url.trim()
+        if (safeUrl.isEmpty() || (!safeUrl.startsWith("http://", ignoreCase = true) && !safeUrl.startsWith("https://", ignoreCase = true))) {
+            return JSONObject().apply {
+                put("status", 400)
+                put("contentType", "")
+                put("contentLength", JSONObject.NULL)
+                put("error", "INVALID_URL")
+            }.toString()
+        }
+
+        val effectiveTimeout = if (timeoutMs > 0) timeoutMs else 4_000
+        fun sendProbe(method: String): JSONObject {
+            var currentUrl = safeUrl
+            var redirects = 0
+            var conn: HttpURLConnection? = null
+            try {
+                while (true) {
+                    val urlObj = URL(currentUrl)
+                    conn = (urlObj.openConnection() as HttpURLConnection).apply {
+                        requestMethod = method
+                        connectTimeout = effectiveTimeout
+                        readTimeout = effectiveTimeout
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "IPTVSmartersPro/3.1.5 (Linux;Android 11) VLC/3.0.20")
+                        setRequestProperty("Accept", "*/*")
+                        if (this is HttpsURLConnection) {
+                            sslSocketFactory = trustAllSslSocketFactory
+                            hostnameVerifier = trustAllHostnameVerifier
+                        }
+                    }
+
+                    val code = conn.responseCode
+                    if (code in 301..308 && redirects < 5) {
+                        val loc = conn.getHeaderField("Location")
+                        if (!loc.isNullOrBlank()) {
+                            currentUrl = URL(urlObj, loc).toString()
+                            redirects++
+                            conn.disconnect()
+                            conn = null
+                            continue
+                        }
+                    }
+
+                    val contentType = (conn.contentType ?: "").substringBefore(";").trim().lowercase()
+                    val contentLength = if (conn.contentLengthLong >= 0) conn.contentLengthLong else null
+                    return JSONObject().apply {
+                        put("status", code)
+                        put("contentType", contentType)
+                        put("contentLength", contentLength ?: JSONObject.NULL)
+                        put("error", "")
+                    }
+                }
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+        }
+
+        return try {
+            val headRes = sendProbe("HEAD")
+            val headStatus = headRes.optInt("status", 0)
+            if (headStatus == 405 || headStatus == 501) {
+                sendProbe("GET").toString()
+            } else {
+                headRes.toString()
+            }
+        } catch (_: UnknownHostException) {
+            JSONObject().apply {
+                put("status", 0)
+                put("contentType", "")
+                put("contentLength", JSONObject.NULL)
+                put("error", "DNS_NOT_FOUND")
+            }.toString()
+        } catch (e: Throwable) {
+            JSONObject().apply {
+                put("status", 0)
+                put("contentType", "")
+                put("contentLength", JSONObject.NULL)
+                put("error", e.message ?: "NETWORK_ERROR")
+            }.toString()
+        }
     }
 
     private fun executeInterceptRequest(
