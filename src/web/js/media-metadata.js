@@ -318,6 +318,9 @@ export function scoreTitleMatch(candidateTitle, targetTitle, targetYear = '', ca
   return score;
 }
 
+const ADOROCINEMA_EMPTY_RE = /(?:ops!\s*parece que n[ãa]o encontramos nada|nenhum resultado encontrado|n[ãa]o encontramos resultados)/i;
+const ADOROCINEMA_SEARCH_TITLE_RE = /^(?:pesquisa|resultados?\s+(?:de\s+)?busca)\b/i;
+
 export function parseAdoroCinemaHtml(html) {
   const src = String(html || '');
   if (!src) return { synopsis: '', poster: '', detailPath: '', title: '' };
@@ -349,6 +352,9 @@ export function parseAdoroCinemaHtml(html) {
     const ogTitle = src.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
     if (ogTitle) title = stripHtml(ogTitle[1]);
   }
+  if (title && ADOROCINEMA_SEARCH_TITLE_RE.test(title)) {
+    title = '';
+  }
 
   if (!synopsis) {
     const synMatch = src.match(/class=["'][^"']*(?:content-txt|synopsis-txt)[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|p|section)>/i);
@@ -357,6 +363,9 @@ export function parseAdoroCinemaHtml(html) {
   if (!synopsis) {
     const metaDesc = src.match(/<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']+)["']/i);
     if (metaDesc && metaDesc[1].trim().length > 25) synopsis = stripHtml(metaDesc[1]);
+  }
+  if (synopsis && ADOROCINEMA_EMPTY_RE.test(synopsis)) {
+    synopsis = '';
   }
 
   if (!poster) {
@@ -388,21 +397,41 @@ async function fetchAdoroCinema(title, kind, fetchTextFn, year = '') {
     const query = year ? `${title} ${year}` : title;
     const searchUrl = `https://www.adorocinema.com/pesquisar/?q=${encodeURIComponent(query)}`;
     const html = await fetchTextFn(searchUrl, 8000);
-    let parsed = parseAdoroCinemaHtml(html);
-    if ((!parsed.synopsis || !parsed.poster) && parsed.detailPath) {
-      const detailHtml = await fetchTextFn(`https://www.adorocinema.com${parsed.detailPath}`, 8000);
-      const detailParsed = parseAdoroCinemaHtml(detailHtml);
-      parsed = {
-        synopsis: detailParsed.synopsis || parsed.synopsis,
-        poster: detailParsed.poster || parsed.poster,
-        detailPath: parsed.detailPath,
-        title: detailParsed.title || parsed.title
-      };
+    if (!html) return null;
+
+    // Nunca extrair capa/sinopse da página de busca (ela contém banners promocionais globais e "Ops! Parece que não encontramos nada").
+    const pathPrefix = kind === 'series' ? '/series/serie-' : '/filmes/filme-';
+    const linkRe = /<a[^>]+href=["'](\/(?:filmes\/filme|series\/serie)-\d+\/?)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let bestPath = '';
+    let bestScore = -1;
+    let m;
+    while ((m = linkRe.exec(html)) !== null) {
+      const path = m[1];
+      if (!path.startsWith(pathPrefix)) continue;
+      const linkText = stripHtml(m[2]);
+      if (!linkText) continue;
+      const sc = scoreTitleMatch(linkText, title, year);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestPath = path;
+      }
     }
-    if (parsed.title && scoreTitleMatch(parsed.title, title, year) < 0) {
+    if (!bestPath || bestScore < 0) return null;
+
+    const detailHtml = await fetchTextFn(`https://www.adorocinema.com${bestPath}`, 8000);
+    if (!detailHtml) return null;
+    const detailParsed = parseAdoroCinemaHtml(detailHtml);
+    if (!detailParsed.title || scoreTitleMatch(detailParsed.title, title, year) < 0) {
       return null;
     }
-    if (parsed.synopsis || parsed.poster) return parsed;
+    if (detailParsed.synopsis || detailParsed.poster) {
+      return {
+        synopsis: detailParsed.synopsis,
+        poster: detailParsed.poster,
+        detailPath: bestPath,
+        title: detailParsed.title
+      };
+    }
   } catch {}
   return null;
 }
@@ -587,9 +616,12 @@ export async function resolveMediaMetadata(item, opts = {}) {
   const fetchTextFn = opts.fetchText || fetchRemoteText;
   const fetchJsonFn = opts.fetchJson || safeFetchJson;
 
+  const existingPoster = (item?.logo && item.logo !== 'assets/logo.svg' && !item._logoFailed)
+    ? String(item.logo).trim()
+    : '';
   const result = {
     synopsis: String(item?.desc || item?.plot || '').trim(),
-    poster: '',
+    poster: existingPoster,
     trailerUrl: String(item?.trailer || '').trim(),
     youtubeId: extractYouTubeVideoId(item?.trailer || ''),
     genre: '',

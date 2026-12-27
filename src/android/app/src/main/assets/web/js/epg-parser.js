@@ -5,6 +5,116 @@
  */
 
 export class EPGParser {
+  static _NAMED_ENTITIES = {
+    apos: "'",
+    quot: '"',
+    lt: '<',
+    gt: '>',
+    amp: '&',
+    nbsp: ' ',
+    ndash: '–',
+    mdash: '—',
+    hellip: '…',
+    lsquo: '‘',
+    rsquo: '’',
+    ldquo: '“',
+    rdquo: '”',
+    laquo: '«',
+    raquo: '»',
+    bull: '•',
+    middot: '·',
+    copy: '©',
+    reg: '®',
+    trade: '™',
+    deg: '°',
+    plusmn: '±',
+    times: '×',
+    divide: '÷',
+    euro: '€',
+    pound: '£',
+    yen: '¥',
+    cent: '¢',
+    iexcl: '¡',
+    iquest: '¿',
+    ordm: 'º',
+    ordf: 'ª',
+    sect: '§',
+    aacute: 'á', Aacute: 'Á',
+    agrave: 'à', Agrave: 'À',
+    acirc: 'â', Acirc: 'Â',
+    atilde: 'ã', Atilde: 'Ã',
+    auml: 'ä', Auml: 'Ä',
+    ccedil: 'ç', Ccedil: 'Ç',
+    eacute: 'é', Eacute: 'É',
+    egrave: 'è', Egrave: 'È',
+    ecirc: 'ê', Ecirc: 'Ê',
+    euml: 'ë', Euml: 'Ë',
+    iacute: 'í', Iacute: 'Í',
+    igrave: 'ì', Igrave: 'Ì',
+    icirc: 'î', Icirc: 'Î',
+    iuml: 'ï', Iuml: 'Ï',
+    ntilde: 'ñ', Ntilde: 'Ñ',
+    oacute: 'ó', Oacute: 'Ó',
+    ograve: 'ò', Ograve: 'Ò',
+    ocirc: 'ô', Ocirc: 'Ô',
+    otilde: 'õ', Otilde: 'Õ',
+    ouml: 'ö', Ouml: 'Ö',
+    uacute: 'ú', Uacute: 'Ú',
+    ugrave: 'ù', Ugrave: 'Ù',
+    ucirc: 'û', Ucirc: 'Û',
+    uuml: 'ü', Uuml: 'Ü',
+    yacute: 'ý', Yacute: 'Ý',
+    yuml: 'ÿ', Yuml: 'Ÿ',
+    szlig: 'ß'
+  };
+
+  static _WIN1252_C1 = {
+    128: '€', 130: '‚', 131: 'ƒ', 132: '„', 133: '…', 134: '†', 135: '‡',
+    136: 'ˆ', 137: '‰', 138: 'Š', 139: '‹', 140: 'Œ', 142: 'Ž', 145: '‘',
+    146: '’', 147: '“', 148: '”', 149: '•', 150: '–', 151: '—', 152: '˜',
+    153: '™', 154: 'š', 155: '›', 156: 'œ', 158: 'ž', 159: 'Ÿ'
+  };
+
+  /**
+   * Decodifica entidades XML/HTML (nomeadas, decimais, hexadecimais e duplamente codificadas)
+   * e remove wrappers <![CDATA[...]]> de textos vindos do XMLTV.
+   */
+  static decodeXmlEntities(str) {
+    if (!str || typeof str !== 'string') return '';
+    let text = str.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+    if (!text.includes('&')) return text;
+
+    const entityRe = /&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z]+));/g;
+    for (let pass = 0; pass < 2; pass++) {
+      if (!text.includes('&')) break;
+      const next = text.replace(entityRe, (match, hex, dec, named) => {
+        if (hex !== undefined || dec !== undefined) {
+          const cp = hex !== undefined ? parseInt(hex, 16) : parseInt(dec, 10);
+          if (cp >= 128 && cp <= 159) {
+            return EPGParser._WIN1252_C1[cp] || '';
+          }
+          if (cp >= 0xD800 && cp <= 0xDFFF) {
+            return '';
+          }
+          if (cp < 32 && cp !== 9 && cp !== 10 && cp !== 13) {
+            return '';
+          }
+          if (cp >= 1 && cp <= 0x10FFFF) {
+            try { return String.fromCodePoint(cp); } catch { return match; }
+          }
+          return match;
+        }
+        if (Object.prototype.hasOwnProperty.call(EPGParser._NAMED_ENTITIES, named)) {
+          return EPGParser._NAMED_ENTITIES[named];
+        }
+        return match;
+      });
+      if (next === text) break;
+      text = next;
+    }
+    return text;
+  }
+
   constructor() {
     this.channels = new Map(); // id -> { id, name, icon }
     this.nameIndex = new Map(); // normalized_alias -> channelId
@@ -125,16 +235,17 @@ export class EPGParser {
     const chRegex = /<channel\s+id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/channel>/gi;
     let chMatch;
     while ((chMatch = chRegex.exec(xmlString)) !== null) {
-      const id = chMatch[1];
+      const id = EPGParser.decodeXmlEntities(chMatch[1]);
       const body = chMatch[2];
       const iconMatch = body.match(/<icon\s+src=["']([^"']+)["']/i);
-      const icon = iconMatch ? iconMatch[1] : '';
+      const icon = iconMatch ? EPGParser.decodeXmlEntities(iconMatch[1]) : '';
 
       const names = [];
-      const nameRegex = /<display-name[^>]*>([^<]+)<\/display-name>/gi;
+      const nameRegex = /<display-name[^>]*>([\s\S]*?)<\/display-name>/gi;
       let nm;
       while ((nm = nameRegex.exec(body)) !== null) {
-        names.push(nm[1].trim());
+        const decodedName = EPGParser.decodeXmlEntities(nm[1]).trim();
+        if (decodedName) names.push(decodedName);
       }
 
       const existing = this.channels.get(id);
@@ -182,7 +293,7 @@ export class EPGParser {
       const chM = attrs.match(/channel=["']([^"']+)["']/i);
       if (!startM || !stopM || !chM) continue;
 
-      const channelId = chM[1];
+      const channelId = EPGParser.decodeXmlEntities(chM[1]);
       const start = EPGParser.parseXmltvDate(startM[1]);
       const stop = EPGParser.parseXmltvDate(stopM[1]);
       if (!start || !stop) continue;
@@ -191,16 +302,19 @@ export class EPGParser {
         if (stop.getTime() < minWindowMs || start.getTime() > maxWindowMs) continue;
       }
 
-      const titleMatch = body.match(/<title[^>]*>([^<]+)<\/title>/i);
-      const descMatch = body.match(/<desc[^>]*>([^<]+)<\/desc>/i);
-      const catMatch = body.match(/<category[^>]*>([^<]+)<\/category>/i);
+      const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const descMatch = body.match(/<desc[^>]*>([\s\S]*?)<\/desc>/i);
+      const catMatch = body.match(/<category[^>]*>([\s\S]*?)<\/category>/i);
 
-      const title = titleMatch ? titleMatch[1].trim() : 'Sem Título';
-      let desc = descMatch ? descMatch[1].trim() : '';
+      const title = titleMatch ? (EPGParser.decodeXmlEntities(titleMatch[1]).trim() || 'Sem Título') : 'Sem Título';
+      let desc = descMatch ? EPGParser.decodeXmlEntities(descMatch[1]).trim() : '';
       if (isLargeXml && desc.length > 240) {
-        desc = `${desc.slice(0, 240).trimEnd()}…`;
+        let end = 240;
+        const lastCode = desc.charCodeAt(end - 1);
+        if (lastCode >= 0xD800 && lastCode <= 0xDBFF) end -= 1;
+        desc = `${desc.slice(0, end).trimEnd()}…`;
       }
-      const category = catMatch ? catMatch[1].trim() : '';
+      const category = catMatch ? EPGParser.decodeXmlEntities(catMatch[1]).trim() : '';
 
       if (!this.programmes.has(channelId)) {
         this.programmes.set(channelId, []);

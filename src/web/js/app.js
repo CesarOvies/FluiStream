@@ -81,6 +81,7 @@ class FluiStreamApp {
     this._lastNonToastFocus = null;
     this._updateToastFlushTimer = null;
     this._hidingUpdateToast = false;
+    this._pressedSidebarRow = null;
 
     this.init();
   }
@@ -1625,8 +1626,10 @@ class FluiStreamApp {
 
           this._clearChannelLongPressTimer?.();
           this._channelLongPressFired = false;
+          this._pressedSidebarRow = row;
           this._channelLongPressTimer = setTimeout(() => {
             this._channelLongPressFired = true;
+            this._pressedSidebarRow = null;
             this._suppressChannelClickUntil = Date.now() + 600;
             this._channelLongPressTimer = null;
             const id = row.getAttribute('data-id');
@@ -1640,7 +1643,13 @@ class FluiStreamApp {
         if (row && !e.target.closest('.sidebar-item-fav')) {
           e.preventDefault();
           e.stopPropagation();
+          const pressedRow = this._pressedSidebarRow;
+          this._pressedSidebarRow = null;
           this._clearChannelLongPressTimer?.();
+          // Ignora keyup órfão (ex: Enter pressionado em modal/X/busca cujo foco voltou à linha antes do release)
+          if (pressedRow !== row) {
+            return;
+          }
           if (this._channelLongPressFired || Date.now() < (this._suppressChannelClickUntil || 0)) {
             this._channelLongPressFired = false;
             return;
@@ -2018,7 +2027,7 @@ class FluiStreamApp {
       this.dom.btnSeriesWatchNow.addEventListener('click', () => {
         if (this.activeMovie) {
           const movie = this.activeMovie;
-          this.closeModal(this.dom.modalSeries);
+          this.closeModal(this.dom.modalSeries, { restoreFocus: false });
           this.playChannel(movie);
           return;
         }
@@ -2026,7 +2035,7 @@ class FluiStreamApp {
         const eps = this.activeSeries.seasons[this.selectedSeason || 1] || this.activeSeries.episodes;
         const firstPlayable = Array.isArray(eps) ? eps.find(ep => Boolean(ep?.url)) : null;
         if (firstPlayable) {
-          this.closeModal(this.dom.modalSeries);
+          this.closeModal(this.dom.modalSeries, { restoreFocus: false });
           this.playChannel(firstPlayable);
         }
       });
@@ -2149,6 +2158,10 @@ class FluiStreamApp {
 
     // Global Keyboard & Spatial D-Pad Navigation
     window.addEventListener('keydown', (e) => this.handleGlobalKeyDown(e));
+    window.addEventListener('blur', () => { this._pressedSidebarRow = null; });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => { this._pressedSidebarRow = null; });
+    }
     if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
       window.visualViewport.addEventListener('resize', () => this.syncViewportCssVars());
     }
@@ -2180,6 +2193,7 @@ class FluiStreamApp {
 
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Escape'].includes(e.key)) {
       this._clearChannelLongPressTimer?.();
+      this._pressedSidebarRow = null;
     }
 
     if (e.key === 'ContextMenu' || e.key === 'Menu' || e.keyCode === 82) {
@@ -3279,7 +3293,32 @@ class FluiStreamApp {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('flui_poster_cache_v1') : null;
       if (!raw) return new Map();
       const entries = JSON.parse(raw);
-      return Array.isArray(entries) ? new Map(entries.slice(-800)) : new Map();
+      if (!Array.isArray(entries)) return new Map();
+      const trimmed = entries.slice(-800);
+      // Autolimpeza: remove capas repetidas em 3+ filmes/séries distintos (ex: banner de anúncio envenenado)
+      const urlCounts = new Map();
+      for (const pair of trimmed) {
+        if (!Array.isArray(pair)) continue;
+        const [k, url] = pair;
+        if (typeof k !== 'string' || typeof url !== 'string' || !url) continue;
+        if (!k.startsWith('movie:') && !k.startsWith('series:')) continue;
+        urlCounts.set(url, (urlCounts.get(url) || 0) + 1);
+      }
+      const cleaned = new Map();
+      let removed = false;
+      for (const pair of trimmed) {
+        if (!Array.isArray(pair)) continue;
+        const [k, url] = pair;
+        if ((k?.startsWith?.('movie:') || k?.startsWith?.('series:')) && (urlCounts.get(url) || 0) >= 3) {
+          removed = true;
+          continue;
+        }
+        cleaned.set(k, url);
+      }
+      if (removed) {
+        try { localStorage.setItem('flui_poster_cache_v1', JSON.stringify(Array.from(cleaned.entries()))); } catch {}
+      }
+      return cleaned;
     } catch {
       return new Map();
     }
@@ -3468,7 +3507,7 @@ class FluiStreamApp {
         const epText = i18n.get('episodesCount', { count: entry.totalEpisodes });
         const isPlayingSeries = Boolean(this.currentPlayingItem && this.activeSeries?.id === entry.id);
         return `
-          <div class="sidebar-item-row ${isPlayingSeries ? 'playing' : ''}" data-id="${this.escapeHtml(entry.id)}" tabindex="0" role="button">
+          <div class="sidebar-item-row ${isPlayingSeries ? 'playing' : ''}" data-id="${this.escapeHtml(entry.id)}" data-item-type="series" tabindex="0" role="button">
             <img class="sidebar-item-thumb" data-thumb-id="${this.escapeHtml(entry.id)}" src="${logoUrl}" alt="" loading="lazy" referrerpolicy="no-referrer" />
             <div class="sidebar-item-meta">
               <div class="sidebar-item-name">${this.escapeHtml(entry.seriesTitle)}</div>
@@ -3491,7 +3530,7 @@ class FluiStreamApp {
       }
 
       return `
-        <div class="sidebar-item-row ${isPlaying ? 'playing' : ''}" data-id="${this.escapeHtml(entry.id)}" tabindex="0" role="button">
+        <div class="sidebar-item-row ${isPlaying ? 'playing' : ''}" data-id="${this.escapeHtml(entry.id)}" data-item-type="${this.escapeHtml(entry.type || 'live')}" tabindex="0" role="button">
           <img class="sidebar-item-thumb" data-thumb-id="${this.escapeHtml(entry.id)}" src="${logoUrl}" alt="" loading="lazy" referrerpolicy="no-referrer" />
           <div class="sidebar-item-meta">
             <div class="sidebar-item-name">${this.escapeHtml(entry.name)}</div>
@@ -5224,22 +5263,125 @@ class FluiStreamApp {
     this.dom.masterSearchResults.innerHTML = rows.join('');
     this.dom.masterSearchResults.querySelectorAll('[data-ms-item-id]').forEach(row => {
       const activate = () => {
+        if (this.dom.modalMasterSearch?.classList.contains('hidden')) return;
         const id = row.getAttribute('data-ms-item-id');
         const item = matchedMap.get(String(id)) || this.playlist.items.find(x => String(x.id) === String(id));
         if (item) {
-          this.closeModal(this.dom.modalMasterSearch);
-          this.openBrowseView(item.type || ItemType.LIVE, item.group || 'all', true);
-          this.playChannel(item);
+          this.openItemFromMasterSearch(item);
         }
       };
       row.addEventListener('click', activate);
       row.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          e.stopPropagation();
+          if (e.repeat) return;
           activate();
         }
       });
     });
+  }
+
+  _focusSidebarTargetRow(targetId, { markPlaying = false, focus = true } = {}) {
+    if (targetId === undefined || targetId === null || typeof document === 'undefined') return null;
+    const isSeries = this._isSeriesGroupingActive();
+    const list = isSeries ? (this.currentFilteredSeries || []) : (this.currentFilteredItems || []);
+    const idx = list.findIndex(x => x && String(x.id) === String(targetId));
+    while (idx >= 0 && idx >= this.renderedCount && typeof this.appendSidebarItemsBatch === 'function') {
+      const before = this.renderedCount;
+      this.appendSidebarItemsBatch(this.PAGE_SIZE);
+      if (this.renderedCount <= before) break;
+    }
+
+    const container = this.dom?.sidebarCategoryList || document;
+    const rows = container.querySelectorAll?.('.sidebar-item-row') || [];
+    let targetRow = null;
+    rows.forEach(row => {
+      const isMatch = String(row.getAttribute('data-id')) === String(targetId);
+      if (markPlaying) row.classList.toggle('playing', isMatch);
+      if (isMatch) targetRow = row;
+    });
+
+    if (targetRow) {
+      if (typeof targetRow.scrollIntoView === 'function') {
+        try {
+          targetRow.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } catch {
+          targetRow.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+      if (focus && typeof targetRow.focus === 'function') {
+        targetRow.focus({ preventScroll: false });
+      }
+    }
+    return targetRow;
+  }
+
+  _findMatchingSeriesInList(item) {
+    const list = this.currentFilteredSeries || [];
+    if (!item || list.length === 0) return null;
+    const sTitle = item.seriesTitle || (item.name || '').replace(/\s*[-–]\s*(?:T|S)?\d+.*$/i, '').trim();
+    const baseTitle = sTitle.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const expectedSeriesId = baseTitle ? `series_${baseTitle}` : '';
+    return list.find(s =>
+      (s.xtreamSeriesId && item.xtreamSeriesId && String(s.xtreamSeriesId) === String(item.xtreamSeriesId))
+      || (Array.isArray(s.episodes) && s.episodes.some(ep => String(ep.id) === String(item.id)))
+      || (expectedSeriesId && String(s.id) === expectedSeriesId)
+    ) || null;
+  }
+
+  openItemFromMasterSearch(item) {
+    if (!item) return;
+    this._pressedSidebarRow = null;
+    this.closeModal(this.dom.modalMasterSearch, { restoreFocus: false });
+
+    const itemType = item.type || ItemType.LIVE;
+    const targetGroup = (item.group && String(item.group).trim()) ? item.group : 'Geral';
+
+    if (itemType === ItemType.MOVIE) {
+      if (this.currentPlayingItem) this.stopPlayback();
+      this.openBrowseView(ItemType.MOVIE, targetGroup, true);
+      let row = this._focusSidebarTargetRow(item.id, { markPlaying: false, focus: true });
+      if (!row && targetGroup !== 'all') {
+        this.openBrowseView(ItemType.MOVIE, 'all', true);
+        row = this._focusSidebarTargetRow(item.id, { markPlaying: false, focus: true });
+      }
+      this.lastFocusedElement = row || null;
+      this._pendingModalReturnFocusEl = row || null;
+      this.openMovieDetailModal(item);
+      return;
+    }
+
+    if (itemType === ItemType.SERIES) {
+      if (this.currentPlayingItem) this.stopPlayback();
+      this.openBrowseView(ItemType.SERIES, targetGroup, true);
+      let matchedSeries = this._findMatchingSeriesInList(item);
+      if (!matchedSeries && targetGroup !== 'all') {
+        this.openBrowseView(ItemType.SERIES, 'all', true);
+        matchedSeries = this._findMatchingSeriesInList(item);
+      }
+      const row = matchedSeries
+        ? this._focusSidebarTargetRow(matchedSeries.id, { markPlaying: false, focus: true })
+        : null;
+      this.lastFocusedElement = row || null;
+      this._pendingModalReturnFocusEl = row || null;
+      if (matchedSeries) {
+        this.openSeriesDetailModal(matchedSeries);
+      } else {
+        this._openLazySeriesPlaceholder(item);
+      }
+      return;
+    }
+
+    // Live TV (incluindo resultados vindos do EPG): reproduz imediatamente e mantém cursor no canal à esquerda
+    this.openBrowseView(ItemType.LIVE, targetGroup, true);
+    const existsInGroup = Array.isArray(this.currentFilteredItems)
+      && this.currentFilteredItems.some(x => x && String(x.id) === String(item.id));
+    if (!existsInGroup && targetGroup !== 'all') {
+      this.openBrowseView(ItemType.LIVE, 'all', true);
+    }
+    this.playChannel(item);
+    this._syncPlayingChannelSidebarRow(item, { forceFocus: true });
   }
 
   // =====================================================
@@ -5255,11 +5397,14 @@ class FluiStreamApp {
 
   openModal(modal) {
     if (!modal) return;
+    const pendingReturnFocusEl = this._pendingModalReturnFocusEl || null;
+    this._pendingModalReturnFocusEl = null;
+    this._pressedSidebarRow = null;
     if (this.isUpdateToastVisible?.()) {
       this.dismissUpdateToast?.({ rememberDismissal: false, preservePending: true });
     }
     if (!document.querySelector('.modal-backdrop:not(.hidden)')) {
-      this.lastFocusedElement = document.activeElement;
+      this.lastFocusedElement = pendingReturnFocusEl || document.activeElement;
     }
     this.syncViewportCssVars?.();
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -5294,8 +5439,10 @@ class FluiStreamApp {
     this.updateNativeOverlayVisibility();
   }
 
-  closeModal(modal) {
+  closeModal(modal, opts = null) {
     if (!modal) return;
+    const restoreFocus = !opts || opts.restoreFocus !== false;
+    this._pressedSidebarRow = null;
     if (modal === this.dom.modalSeries) {
       this.closeInlineTrailer();
     }
@@ -5309,7 +5456,7 @@ class FluiStreamApp {
     const stillOpen = Boolean(document.querySelector('.modal-backdrop:not(.hidden)'));
     if (!stillOpen) {
       this.setBackgroundInert(false);
-      if (this.lastFocusedElement && typeof this.lastFocusedElement.focus === 'function') {
+      if (restoreFocus && this.lastFocusedElement && this.lastFocusedElement.isConnected !== false && typeof this.lastFocusedElement.focus === 'function') {
         this.lastFocusedElement.focus();
       }
       this.scheduleFlushPendingUpdateToast?.();
@@ -6686,7 +6833,8 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     const meta = await resolveMediaMetadata(series, { kind: 'series' });
     if (this.activeSeries?.id !== series.id || this.dom.modalSeries?.classList.contains('hidden')) return;
     if (meta.synopsis && this.dom.seriesDesc) this.dom.seriesDesc.textContent = meta.synopsis;
-    if (meta.poster) {
+    const hasOriginalPoster = Boolean(series.logo && series.logo !== 'assets/logo.svg' && !series._logoFailed);
+    if (!hasOriginalPoster && meta.poster) {
       series.logo = meta.poster;
       this._posterCacheMap.set(this._getPosterCacheKey(series, true), meta.poster);
       this._savePosterCache();
@@ -6761,7 +6909,8 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
 
     this.activeMovieMeta = meta;
     if (meta.synopsis && this.dom.seriesDesc) this.dom.seriesDesc.textContent = meta.synopsis;
-    if (meta.poster) {
+    const hasOriginalPoster = Boolean(movie.logo && movie.logo !== 'assets/logo.svg' && !movie._logoFailed);
+    if (!hasOriginalPoster && meta.poster) {
       movie.logo = meta.poster;
       this._posterCacheMap.set(this._getPosterCacheKey(movie, false), meta.poster);
       this._savePosterCache();
@@ -6826,7 +6975,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       const playEp = () => {
         const ep = episodes.find(x => x.id === row.getAttribute('data-ep-id'));
         if (ep) {
-          this.closeModal(this.dom.modalSeries);
+          this.closeModal(this.dom.modalSeries, { restoreFocus: false });
           this.playChannel(ep);
         }
       };
@@ -6891,18 +7040,17 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       }
     }
 
-    document.querySelectorAll('.sidebar-item-row').forEach(row => {
-      row.classList.toggle('playing', String(row.getAttribute('data-id')) === String(item.id));
-    });
-
     if (this.activeScreen === 'browse') {
       this.syncBrowseViewLayout();
+      this._syncPlayingChannelSidebarRow(item, { forceFocus: true });
     } else {
+      this._syncPlayingChannelSidebarRow(item, { forceFocus: false });
       this.updateCurrentEpgDisplay();
     }
 
     this._syncPlayerAutoReconnect(cfg);
     this.player.playStream(item, cfg.corsProxy, activeStreamMode, activeEngine);
+    this._schedulePlayingRowFocusSync(item);
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => this.updateNativeOverlayVisibility());
     }
@@ -6957,36 +7105,78 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     return this.navigateChannel(delta);
   }
 
-  _syncPlayingChannelSidebarRow(item) {
-    if (!item || typeof document === 'undefined') return;
+  _resolveSidebarTargetIdForItem(item) {
+    if (!item) return null;
+    if (this._isSeriesGroupingActive?.()) {
+      const active = this.activeSeries;
+      if (active && active.id) {
+        const matchesActive = String(active.id) === String(item.id)
+          || (Array.isArray(active.episodes) && active.episodes.some(ep => ep && String(ep.id) === String(item.id)))
+          || (active.xtreamSeriesId && item.xtreamSeriesId && String(active.xtreamSeriesId) === String(item.xtreamSeriesId));
+        if (matchesActive) return String(active.id);
+      }
+      const matched = this._findMatchingSeriesInList?.(item);
+      if (matched && matched.id) return String(matched.id);
+    }
+    return String(item.id);
+  }
+
+  _schedulePlayingRowFocusSync(item) {
+    if (!item) return;
+    const runSync = () => {
+      if (!this.currentPlayingItem || String(this.currentPlayingItem.id) !== String(item.id)) return;
+      if (this.activeScreen !== 'browse') return;
+      if (this.isPlayerFullscreen?.()) return;
+      if (typeof document !== 'undefined' && document.querySelector?.('.modal-backdrop:not(.hidden)')) return;
+      this._syncPlayingChannelSidebarRow(item, { forceFocus: true });
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(runSync);
+    }
+    setTimeout(runSync, 60);
+  }
+
+  _syncPlayingChannelSidebarRow(item, opts = null) {
+    if (!item || typeof document === 'undefined') return null;
+    const forceFocus = Boolean(opts && opts.forceFocus);
+    const isSeries = Boolean(this._isSeriesGroupingActive?.());
+    const targetId = this._resolveSidebarTargetIdForItem?.(item) || String(item.id);
+    const list = isSeries ? this.currentFilteredSeries : this.currentFilteredItems;
     if (
       this.activeScreen === 'browse' &&
       this.sidebarDrillMode === 'items' &&
-      Array.isArray(this.currentFilteredItems)
+      Array.isArray(list)
     ) {
-      const idx = this.currentFilteredItems.findIndex(x => x && x.id === item.id);
-      while (idx >= 0 && idx >= this.renderedCount && typeof this.appendNextSidebarBatch === 'function') {
+      const idx = list.findIndex(x => x && String(x.id) === String(targetId));
+      while (idx >= 0 && idx >= this.renderedCount && typeof this.appendSidebarItemsBatch === 'function') {
         const before = this.renderedCount;
-        this.appendNextSidebarBatch();
+        this.appendSidebarItemsBatch(this.PAGE_SIZE);
         if (this.renderedCount <= before) break;
       }
     }
-    const rows = document.querySelectorAll?.('.sidebar-item-row') || [];
+    const container = this.dom?.sidebarCategoryList || document;
+    const rows = container.querySelectorAll?.('.sidebar-item-row') || [];
     let playingRow = null;
     rows.forEach(row => {
-      const isMatch = String(row.getAttribute('data-id')) === String(item.id);
+      const isMatch = String(row.getAttribute('data-id')) === String(targetId);
       row.classList.toggle('playing', isMatch);
       if (isMatch) playingRow = row;
     });
     if (playingRow) {
       if (typeof playingRow.scrollIntoView === 'function') {
-        playingRow.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        try {
+          playingRow.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } catch {
+          playingRow.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
       }
       const activeEl = document.activeElement;
-      if (activeEl && activeEl.classList?.contains('sidebar-item-row') && typeof playingRow.focus === 'function') {
-        playingRow.focus({ preventScroll: true });
+      const canFocus = !this.isPlayerFullscreen?.() && !document.querySelector?.('.modal-backdrop:not(.hidden)');
+      if (canFocus && (forceFocus || (activeEl && activeEl.classList?.contains('sidebar-item-row'))) && typeof playingRow.focus === 'function') {
+        playingRow.focus({ preventScroll: !forceFocus });
       }
     }
+    return playingRow;
   }
 
   navigateChannel(delta) {

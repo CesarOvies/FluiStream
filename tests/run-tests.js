@@ -5525,6 +5525,554 @@ await test('Toast de atualização é alcançável e navegável pelo controle re
   assert.equal(ensureFocusCalls, 1);
 });
 
+console.log('\n--- 39. Testes de Regressão: TV 40" EPG, Cards Min/Max, Entities XMLTV, Busca Global & Loop Controle Remoto ---');
+
+await test('Bug 1: Layout Player + EPG trava altura no viewport, fecha dead-zone 961-1199px e compacta controles TV', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const androidCss = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/css/style.css'), 'utf8');
+  assert.equal(androidCss, css, 'Asset Android css/style.css deve estar sincronizado com src/web/css/style.css');
+
+  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*max-height:\s*52%;/);
+  assert.match(css, /body\.app-header-hidden\s+\.split-sidebar,\s*body\.app-header-hidden\s+\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 1\.25rem\);[^}]*height:\s*calc\(100dvh - 1\.25rem\);[^}]*height:\s*calc\(var\(--app-vh, 100vh\) - 1\.25rem\);/);
+  assert.match(css, /@media \(max-width:\s*1199px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card/);
+  assert.match(css, /\.player-epg-card\.player-epg-maximized\s*\{[^}]*min-height:\s*0;[^}]*container-type:\s*inline-size;[^}]*container-name:\s*epg-card;/);
+  const baseExtItemIdx = css.indexOf('.player-epg-extended-item {');
+  const containerIdx = css.indexOf('@container epg-card (inline-size < 420px)');
+  assert.ok(baseExtItemIdx > 0 && containerIdx > baseExtItemIdx, '@container epg-card deve vir após a regra base .player-epg-extended-item');
+
+  const formControlIdx = css.indexOf('body.is-android-app .form-control {');
+  const epgSearchOverrideIdx = css.indexOf('body.is-android-app .split-main-pane.has-live-epg .player-epg-search-input {');
+  assert.ok(formControlIdx > 0 && epgSearchOverrideIdx > formControlIdx, 'Override compacto do input de busca EPG deve vir após .form-control TV');
+  assert.match(css.slice(epgSearchOverrideIdx, epgSearchOverrideIdx + 220), /min-height:\s*30px;/);
+  assert.doesNotMatch(css, /body\[data-effective-device-mode="tv"\]\.is-android-app \.split-main-pane\.has-live-epg \.player-wrapper[\s\S]{0,220}230px/);
+});
+
+await test('Bug 2: Cards e miniaturas respeitam tamanho mínimo/máximo e não cortam texto', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  assert.match(appJs, /data-item-type="series"/);
+  assert.match(appJs, /data-item-type="\$\{this\.escapeHtml\(entry\.type \|\| 'live'\)\}"/);
+  assert.match(css, /\.split-pane-shell\.catalog-maximized\.mode-items\s+\.sidebar-item-row\s*\{[^}]*min-width:\s*140px;[^}]*max-width:\s*220px;[^}]*overflow:\s*visible;/);
+  assert.match(css, /\.split-pane-shell\.catalog-maximized\.mode-items\s+\.sidebar-item-row\s+\.sidebar-item-thumb\s*\{[^}]*height:\s*210px;[^}]*min-height:\s*150px;[^}]*max-height:\s*265px;/);
+  assert.match(css, /\.sidebar-item-row\[data-item-type="live"\]\s+\.sidebar-item-thumb\s*\{[^}]*height:\s*102px;[^}]*min-height:\s*84px;[^}]*max-height:\s*132px;/);
+  assert.match(css, /\.split-pane-shell\.catalog-maximized\.mode-items\s+\.sidebar-item-row\s+\.sidebar-item-name\s*\{[^}]*white-space:\s*normal;[^}]*overflow:\s*visible;[^}]*text-overflow:\s*clip;/);
+  assert.match(css, /\.split-pane-shell\.catalog-maximized\.mode-items\s+\.sidebar-item-row\s+\.sidebar-item-sub\s*\{[^}]*white-space:\s*normal;[^}]*overflow:\s*visible;[^}]*text-overflow:\s*clip;/);
+});
+
+await test('Bug 3: EPGParser decodifica entidades XML/HTML, numéricas, duplas e CDATA antes de truncar', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const webEpg = readFileSync(resolve(rootDir, 'src/web/js/epg-parser.js'), 'utf8');
+  const androidEpg = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/epg-parser.js'), 'utf8');
+  assert.equal(androidEpg, webEpg, 'Asset Android js/epg-parser.js deve estar sincronizado');
+
+  assert.equal(EPGParser.decodeXmlEntities('Bob&apos;s Burgers'), "Bob's Burgers");
+  assert.equal(EPGParser.decodeXmlEntities('Rare &apos;70s era &amp; &quot;cool&quot;'), 'Rare \'70s era & "cool"');
+  assert.equal(EPGParser.decodeXmlEntities('&lt;Live&gt; &#39;A&#39; &#x27;B&#x27;'), "<Live> 'A' 'B'");
+  assert.equal(EPGParser.decodeXmlEntities('A&ccedil;&atilde;o &ndash; Edi&ccedil;&atilde;o &mdash; &aacute;&eacute;&iacute;&oacute;&uacute;'), 'Ação – Edição — áéíóú');
+  assert.equal(EPGParser.decodeXmlEntities('Bob&amp;apos;s Double'), "Bob's Double");
+  assert.equal(EPGParser.decodeXmlEntities('<![CDATA[Bob&apos;s Show]]>'), "Bob's Show");
+  assert.equal(EPGParser.decodeXmlEntities('&#146;90s &amp; &#133;'), '’90s & …');
+  assert.equal(EPGParser.decodeXmlEntities('A&#0;&#7;&#129;&#xD800;B'), 'AB');
+  assert.equal(EPGParser.decodeXmlEntities('&AACUTE;'), '&AACUTE;');
+
+  const now = new Date();
+  const fmt = (d) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())} +0000`;
+  };
+  const start = new Date(now.getTime() - 10 * 60000);
+  const stop = new Date(now.getTime() + 50 * 60000);
+  const xml = `
+    <tv>
+      <channel id="ch&amp;1">
+        <display-name><![CDATA[Adult &amp; Swim]]></display-name>
+        <icon src="https://img.example/logo.png?a=1&amp;b=2" />
+      </channel>
+      <programme start="${fmt(start)}" stop="${fmt(stop)}" channel="ch&amp;1">
+        <title>Bob&apos;s Burgers</title>
+        <desc>After Gene breaks his favorite &apos;70s era ornament &amp; Bob&apos;s plan fails.</desc>
+        <category>Anima&ccedil;&atilde;o</category>
+      </programme>
+    </tv>
+  `;
+  const parser = new EPGParser().parse(xml);
+  const prog = parser.getCurrentProgram('ch&1', 'Adult & Swim');
+  assert.ok(prog);
+  assert.equal(prog.title, "Bob's Burgers");
+  assert.equal(prog.desc, "After Gene breaks his favorite '70s era ornament & Bob's plan fails.");
+  assert.equal(prog.category, 'Animação');
+  assert.equal(parser.getChannelIcon('ch&1'), 'https://img.example/logo.png?a=1&b=2');
+
+  // XML > 4MB: truncagem deve ocorrer APÓS decodificação (sem cortar entidade ao meio)
+  const longDesc = `${'A'.repeat(235)}&apos;70s era extra text`;
+  const padSize = Math.max(0, 4_000_050 - 300);
+  const bigXml = `<!--${'x'.repeat(padSize)}--><tv><programme start="${fmt(start)}" stop="${fmt(stop)}" channel="big1"><title>Big</title><desc>${longDesc}</desc></programme></tv>`;
+  const bigProg = new EPGParser().parse(bigXml).getCurrentProgram('big1');
+  assert.ok(bigProg);
+  assert.ok(bigProg.desc.includes("'70s"), 'Entidade &apos; na fronteira de 240 chars deve ser decodificada antes da truncagem');
+  assert.equal(bigProg.desc.includes('&ap'), false);
+});
+
+await test('Bug 4: Busca global abre sinopse de filme/série com cursor no item e reproduz ao vivo mantendo cursor', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const androidAppJs = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/app.js'), 'utf8');
+  assert.equal(androidAppJs, appJs, 'Asset Android js/app.js deve estar sincronizado');
+
+  const extractMethod = (name) => {
+    const marker = `\n  ${name}(`;
+    const idx = appJs.indexOf(marker);
+    assert.ok(idx >= 0, `Método ${name} não encontrado`);
+    const start = idx + 1;
+    let parenDepth = 0;
+    let braceStart = -1;
+    for (let i = appJs.indexOf('(', start); i < appJs.length; i++) {
+      if (appJs[i] === '(') parenDepth++;
+      else if (appJs[i] === ')') {
+        parenDepth--;
+        if (parenDepth === 0) { braceStart = appJs.indexOf('{', i + 1); break; }
+      }
+    }
+    let depth = 0;
+    for (let i = braceStart; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave final não encontrada para ${name}`);
+  };
+
+  const makeRow = (id) => {
+    const classes = new Set();
+    const row = {
+      id,
+      scrolled: false,
+      focused: false,
+      getAttribute: (k) => (k === 'data-id' ? String(id) : null),
+      classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), contains: (c) => classes.has(c) },
+      scrollIntoView: () => { row.scrolled = true; },
+      focus: () => { row.focused = true; mockDoc.activeElement = row; }
+    };
+    return row;
+  };
+
+  const mockDoc = { activeElement: null, querySelectorAll: () => [] };
+  const makeHarness = () => {
+    const calls = [];
+    let domRows = [];
+    const container = { querySelectorAll: (sel) => (sel === '.sidebar-item-row' ? domRows : []) };
+    mockDoc.querySelectorAll = (sel) => (sel === '.sidebar-item-row' ? domRows : []);
+
+    const SearchApp = vm.runInNewContext(`(class SearchApp {
+      constructor() {
+        this.PAGE_SIZE = 60;
+        this.renderedCount = 0;
+        this.activeScreen = 'home';
+        this.sidebarDrillMode = 'categories';
+        this.currentView = 'live';
+        this.selectedGroup = null;
+        this.currentPlayingItem = null;
+        this.lastFocusedElement = null;
+        this._pressedSidebarRow = null;
+        this.currentFilteredItems = [];
+        this.currentFilteredSeries = [];
+        this.movies = [];
+        this.series = [];
+        this.lives = [];
+        this.dom = { modalMasterSearch: { id: 'search' }, sidebarCategoryList: container };
+      }
+      _isSeriesGroupingActive() { return this.currentView === 'series'; }
+      closeModal(m, opts) { calls.push(['closeModal', m.id, opts]); }
+      stopPlayback() { calls.push(['stopPlayback']); this.currentPlayingItem = null; }
+      openBrowseView(type, group, enter) {
+        calls.push(['openBrowseView', type, group, enter]);
+        this.activeScreen = 'browse';
+        this.sidebarDrillMode = 'items';
+        this.currentView = type;
+        this.selectedGroup = group;
+        if (type === 'movie') this.currentFilteredItems = this.movies;
+        else if (type === 'series') this.currentFilteredSeries = this.series;
+        else this.currentFilteredItems = this.lives;
+        this.renderedCount = 0;
+        setRows([]);
+        this.appendSidebarItemsBatch(this.PAGE_SIZE);
+      }
+      appendSidebarItemsBatch(count) {
+        const list = this._isSeriesGroupingActive() ? this.currentFilteredSeries : this.currentFilteredItems;
+        const next = Math.min(list.length, this.renderedCount + count);
+        this.renderedCount = next;
+        setRows(list.slice(0, next).map(x => makeRow(x.id)));
+      }
+      openMovieDetailModal(m) { calls.push(['openMovieDetailModal', m.id]); }
+      openSeriesDetailModal(s) { calls.push(['openSeriesDetailModal', s.id]); }
+      _openLazySeriesPlaceholder(it) { calls.push(['_openLazySeriesPlaceholder', it.id]); }
+      playChannel(it) { calls.push(['playChannel', it.id]); this.currentPlayingItem = it; }
+      ${extractMethod('_focusSidebarTargetRow')}
+      ${extractMethod('_findMatchingSeriesInList')}
+      ${extractMethod('openItemFromMasterSearch')}
+      ${extractMethod('_syncPlayingChannelSidebarRow')}
+    })`, {
+      document: mockDoc,
+      ItemType: { LIVE: 'live', MOVIE: 'movie', SERIES: 'series' },
+      container,
+      calls,
+      makeRow,
+      setRows: (r) => { domRows = r; }
+    });
+    const inst = new SearchApp();
+    return { inst, calls, getRows: () => domRows };
+  };
+
+  // Filme no índice 75 (> PAGE_SIZE=60)
+  const hMovie = makeHarness();
+  hMovie.inst.movies = Array.from({ length: 80 }, (_, i) => ({ id: `mov_${i}`, name: `Movie ${i}`, group: 'Ação', type: 'movie' }));
+  hMovie.inst.openItemFromMasterSearch(hMovie.inst.movies[75]);
+  assert.equal(JSON.stringify(hMovie.calls[0]), JSON.stringify(['closeModal', 'search', { restoreFocus: false }]));
+  assert.equal(hMovie.calls.some(c => c[0] === 'playChannel'), false, 'Filme não deve tocar direto da busca global');
+  assert.equal(JSON.stringify(hMovie.calls.find(c => c[0] === 'openMovieDetailModal')), JSON.stringify(['openMovieDetailModal', 'mov_75']));
+  assert.equal(mockDoc.activeElement?.id, 'mov_75');
+  assert.equal(hMovie.inst.lastFocusedElement?.id, 'mov_75');
+
+  // Série (episódio vindo da busca deve resolver série agrupada e abrir sinopse)
+  const hSeries = makeHarness();
+  const ep = { id: 'ep_s1e2', name: 'Breaking Bad - S01E02', seriesTitle: 'Breaking Bad', group: 'Drama', type: 'series', url: 'http://x/e2.mp4' };
+  hSeries.inst.series = [
+    { id: 'series_other', seriesTitle: 'Other', group: 'Drama', episodes: [] },
+    { id: 'series_breakingbad', seriesTitle: 'Breaking Bad', group: 'Drama', episodes: [ep] }
+  ];
+  hSeries.inst.openItemFromMasterSearch(ep);
+  assert.equal(hSeries.calls.some(c => c[0] === 'playChannel'), false, 'Série não deve tocar direto da busca global');
+  assert.equal(JSON.stringify(hSeries.calls.find(c => c[0] === 'openSeriesDetailModal')), JSON.stringify(['openSeriesDetailModal', 'series_breakingbad']));
+  assert.equal(mockDoc.activeElement?.id, 'series_breakingbad');
+
+  // Canal ao vivo no índice 65 (> PAGE_SIZE=60)
+  const hLive = makeHarness();
+  hLive.inst.lives = Array.from({ length: 70 }, (_, i) => ({ id: `live_${i}`, name: `Canal ${i}`, group: 'Infantis', type: 'live' }));
+  hLive.inst.openItemFromMasterSearch(hLive.inst.lives[65]);
+  assert.equal(JSON.stringify(hLive.calls.find(c => c[0] === 'playChannel')), JSON.stringify(['playChannel', 'live_65']));
+  assert.equal(mockDoc.activeElement?.id, 'live_65');
+  assert.equal(hLive.getRows().find(r => r.id === 'live_65')?.classList.contains('playing'), true);
+});
+
+await test('Bug 5: Keyup órfão de Enter após fechar modal ou ativar busca não reabre sinopse em loop', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // Verifica guarda estrutural no keyup de sidebarCategoryList e no keydown de masterSearchResults
+  assert.match(appJs, /this\._pressedSidebarRow\s*=\s*row;/);
+  assert.match(appJs, /const pressedRow = this\._pressedSidebarRow;\s*this\._pressedSidebarRow = null;[\s\S]*?if \(pressedRow !== row\)\s*\{\s*return;\s*\}/);
+  assert.match(appJs, /openModal\(modal\)\s*\{[\s\S]*?this\._pressedSidebarRow\s*=\s*null;/);
+  assert.match(appJs, /closeModal\(modal,\s*opts\s*=\s*null\)\s*\{[\s\S]*?const restoreFocus = !opts \|\| opts\.restoreFocus !== false;[\s\S]*?this\._pressedSidebarRow\s*=\s*null;/);
+  assert.match(appJs, /masterSearchResults\.querySelectorAll\('\[data-ms-item-id\]'\)[\s\S]*?e\.stopPropagation\(\);\s*if \(e\.repeat\) return;\s*activate\(\);/);
+
+  // Simulação direta do ciclo keydown (X do modal) -> closeModal (foco na linha) -> keyup (Enter na linha)
+  const activated = [];
+  const state = {
+    _pressedSidebarRow: null,
+    _channelLongPressFired: false,
+    _suppressChannelClickUntil: 0,
+    _clearChannelLongPressTimer() {},
+    activateChannelRow(r) { activated.push(r.id); }
+  };
+  const row = { id: 'mov_1', closest: (s) => (s === '.sidebar-item-row' ? row : null) };
+  const onKeyDown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.repeat) return;
+    state._pressedSidebarRow = e.target.closest('.sidebar-item-row');
+  };
+  const onKeyUp = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const targetRow = e.target.closest('.sidebar-item-row');
+    const pressedRow = state._pressedSidebarRow;
+    state._pressedSidebarRow = null;
+    if (pressedRow !== targetRow) return;
+    state.activateChannelRow(targetRow);
+  };
+
+  // 1. Enter pressionado no X do modal (não na row), closeModal foca row, release dispara keyup na row -> ZERO loop
+  state._pressedSidebarRow = null;
+  onKeyUp({ key: 'Enter', target: row });
+  assert.deepEqual(activated, []);
+
+  // 2. Enter pressionado na própria row e solto na própria row -> ativa normalmente
+  onKeyDown({ key: 'Enter', repeat: false, target: row });
+  onKeyUp({ key: 'Enter', target: row });
+  assert.deepEqual(activated, ['mov_1']);
+});
+
+await test('Bug 4b: playChannel mantém cursor/foco na mídia exata (Live, Filme, Série agrupada) após reflow sem roubar em fullscreen/modal', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const androidAppJs = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/app.js'), 'utf8');
+  assert.equal(androidAppJs, appJs, 'Asset Android js/app.js deve estar sincronizado');
+
+  assert.match(appJs, /openModal\(modal\)\s*\{[\s\S]*?const pendingReturnFocusEl = this\._pendingModalReturnFocusEl \|\| null;[\s\S]*?this\.lastFocusedElement = pendingReturnFocusEl \|\| document\.activeElement;/);
+  assert.match(appJs, /this\._pendingModalReturnFocusEl = row \|\| null;\s*this\.openMovieDetailModal\(item\);/);
+  assert.match(appJs, /this\._pendingModalReturnFocusEl = row \|\| null;\s*if \(matchedSeries\) \{\s*this\.openSeriesDetailModal\(matchedSeries\);\s*\} else \{\s*this\._openLazySeriesPlaceholder\(item\);\s*\}/);
+  assert.match(appJs, /btnSeriesWatchNow[\s\S]*?closeModal\(this\.dom\.modalSeries,\s*\{\s*restoreFocus:\s*false\s*\}\)/);
+  assert.match(appJs, /renderSeasonEpisodes[\s\S]*?closeModal\(this\.dom\.modalSeries,\s*\{\s*restoreFocus:\s*false\s*\}\)/);
+  assert.match(appJs, /this\.syncBrowseViewLayout\(\);\s*this\._syncPlayingChannelSidebarRow\(item,\s*\{\s*forceFocus:\s*true\s*\}\);/);
+  assert.match(appJs, /this\._schedulePlayingRowFocusSync\(item\);/);
+
+  const extractMethod = (name) => {
+    const marker = `\n  ${name}(`;
+    const idx = appJs.indexOf(marker);
+    assert.ok(idx >= 0, `Método ${name} não encontrado`);
+    const start = idx + 1;
+    let parenDepth = 0;
+    let braceStart = -1;
+    for (let i = appJs.indexOf('(', start); i < appJs.length; i++) {
+      if (appJs[i] === '(') parenDepth++;
+      else if (appJs[i] === ')') {
+        parenDepth--;
+        if (parenDepth === 0) { braceStart = appJs.indexOf('{', i + 1); break; }
+      }
+    }
+    let depth = 0;
+    for (let i = braceStart; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave final não encontrada para ${name}`);
+  };
+
+  let fullscreen = false;
+  let modalOpen = false;
+  const rafQueue = [];
+  const timerQueue = [];
+  const makeRow = (id) => {
+    const classes = new Set();
+    const row = {
+      id,
+      scrolled: false,
+      scrollOpts: null,
+      focused: false,
+      getAttribute: (k) => (k === 'data-id' ? String(id) : null),
+      classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), contains: (c) => classes.has(c) },
+      scrollIntoView: (opts) => { row.scrolled = true; row.scrollOpts = opts; },
+      focus: () => { row.focused = true; mockDoc.activeElement = row; }
+    };
+    return row;
+  };
+  let domRows = [];
+  const container = { querySelectorAll: (sel) => (sel === '.sidebar-item-row' ? domRows : []) };
+  const mockDoc = {
+    activeElement: null,
+    querySelector: (sel) => (sel === '.modal-backdrop:not(.hidden)' && modalOpen ? {} : null),
+    querySelectorAll: (sel) => (sel === '.sidebar-item-row' ? domRows : [])
+  };
+
+  const FocusHarness = vm.runInNewContext(`(class FocusHarness {
+    constructor() {
+      this.PAGE_SIZE = 60;
+      this.renderedCount = 0;
+      this.activeScreen = 'browse';
+      this.sidebarDrillMode = 'items';
+      this.currentView = 'series';
+      this.activeSeries = null;
+      this.currentPlayingItem = null;
+      this.currentFilteredItems = [];
+      this.currentFilteredSeries = [];
+      this.dom = { sidebarCategoryList: container };
+    }
+    _isSeriesGroupingActive() { return this.currentView === 'series'; }
+    isPlayerFullscreen() { return isFs(); }
+    appendSidebarItemsBatch(count) {
+      const list = this._isSeriesGroupingActive() ? this.currentFilteredSeries : this.currentFilteredItems;
+      const next = Math.min(list.length, this.renderedCount + count);
+      this.renderedCount = next;
+      setRows(list.slice(0, next).map(x => makeRow(x.id)));
+    }
+    ${extractMethod('_findMatchingSeriesInList')}
+    ${extractMethod('_resolveSidebarTargetIdForItem')}
+    ${extractMethod('_schedulePlayingRowFocusSync')}
+    ${extractMethod('_syncPlayingChannelSidebarRow')}
+  })`, {
+    document: mockDoc,
+    container,
+    makeRow,
+    setRows: (r) => { domRows = r; },
+    isFs: () => fullscreen,
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); },
+    setTimeout: (fn) => { timerQueue.push(fn); }
+  });
+
+  const app = new FocusHarness();
+  const ep = { id: 'ep_42', name: 'Lost - S01E01', seriesTitle: 'Lost', group: 'Drama', type: 'series' };
+  app.currentFilteredSeries = Array.from({ length: 70 }, (_, i) => ({ id: `series_s${i}`, seriesTitle: `S${i}`, episodes: [] }));
+  app.currentFilteredSeries[64] = { id: 'series_lost', seriesTitle: 'Lost', episodes: [ep] };
+  app.renderedCount = 60;
+  domRows = app.currentFilteredSeries.slice(0, 60).map(x => makeRow(x.id));
+  app.currentPlayingItem = ep;
+
+  // 1. Série agrupada (índice 64 > 60): episódio resolve para card series_lost, pagina, marca .playing e foca
+  const row = app._syncPlayingChannelSidebarRow(ep, { forceFocus: true });
+  assert.equal(row?.id, 'series_lost');
+  assert.equal(row?.classList.contains('playing'), true);
+  assert.equal(mockDoc.activeElement?.id, 'series_lost');
+  assert.equal(row?.scrollOpts?.block, 'center');
+
+  // 2. Pós-reflow (_schedulePlayingRowFocusSync): restaura foco se algo roubou foco antes do frame seguinte
+  const otherBtn = { id: 'other' };
+  mockDoc.activeElement = otherBtn;
+  app._schedulePlayingRowFocusSync(ep);
+  assert.equal(rafQueue.length, 1);
+  assert.equal(timerQueue.length, 1);
+  rafQueue.shift()();
+  assert.equal(mockDoc.activeElement?.id, 'series_lost');
+
+  // 3. Não rouba foco se fullscreen ou modal estiver aberto
+  fullscreen = true;
+  mockDoc.activeElement = otherBtn;
+  timerQueue.shift()();
+  assert.equal(mockDoc.activeElement, otherBtn);
+  fullscreen = false;
+  modalOpen = true;
+  app._schedulePlayingRowFocusSync(ep);
+  rafQueue.shift()();
+  assert.equal(mockDoc.activeElement, otherBtn);
+});
+
+await test('Bug 6: Sinopse de filme/série preserva capa original e ignora banner promocional do AdoroCinema / cache envenenado', async () => {
+  const vm = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  for (const rel of ['js/media-metadata.js', 'js/app.js']) {
+    const webFile = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
+    const androidFile = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
+    assert.equal(androidFile, webFile, `Asset Android ${rel} deve estar sincronizado`);
+  }
+
+  // 1. parseAdoroCinemaHtml descarta título de busca e texto de "não encontramos nada"
+  const emptySearchHtml = `
+    <html><head>
+      <meta property="og:title" content="Pesquisa - AdoroCinema" />
+      <meta property="og:image" content="https://cdn.ad/missao-resgate-de-natal.jpg" />
+    </head><body>
+      <div class="content-txt">Ops! Parece que não encontramos nada para "My Hero Academia: O Filme - 2 Heróis 2018"</div>
+      <img class="thumbnail-img" src="https://cdn.ad/missao-resgate-de-natal.jpg" />
+    </body></html>
+  `;
+  const parsedEmpty = parseAdoroCinemaHtml(emptySearchHtml);
+  assert.equal(parsedEmpty.title, '');
+  assert.equal(parsedEmpty.synopsis, '');
+
+  // 2. Filme COM capa original: resolveMediaMetadata nunca substitui logo original por banner de busca
+  const marioOrigPoster = 'https://iptv.example/posters/super-mario-bros-2023.jpg';
+  const marioMeta = await resolveMediaMetadata(
+    { id: 'mov_mario_orig', name: 'Super Mario Bros.: O Filme (2023)', type: 'movie', logo: marioOrigPoster },
+    {
+      fetchText: async () => emptySearchHtml,
+      fetchJson: async () => ({})
+    }
+  );
+  assert.equal(marioMeta.poster, marioOrigPoster);
+  assert.equal(marioMeta.synopsis, '');
+
+  // 3. Filme SEM capa original: ignora banner do /pesquisar/ se nenhum link corresponder ao título
+  let detailFetched = false;
+  const noMatchMeta = await resolveMediaMetadata(
+    { id: 'mov_mha_nologo', name: 'My Hero Academia: O Filme - 2 Heróis (2018)', type: 'movie', logo: '' },
+    {
+      fetchText: async (url) => {
+        if (url.includes('/pesquisar/')) {
+          return `
+            <html><body>
+              <img class="thumbnail-img" src="https://cdn.ad/missao-resgate-de-natal.jpg" />
+              <div class="content-txt">Ops! Parece que não encontramos nada para "My Hero Academia"</div>
+              <a href="/filmes/filme-999999/">Missão Resgate de Natal</a>
+            </body></html>
+          `;
+        }
+        detailFetched = true;
+        return '';
+      },
+      fetchJson: async () => ({})
+    }
+  );
+  assert.equal(detailFetched, false, 'Não deve abrir página de detalhe de filme não relacionado');
+  assert.equal(noMatchMeta.poster, '');
+  assert.equal(noMatchMeta.synopsis, '');
+
+  // 4. Filme SEM capa original COM link correspondente: usa apenas capa/sinopse da página de detalhe validada
+  const validMeta = await resolveMediaMetadata(
+    { id: 'mov_mha_ok', name: 'My Hero Academia: 2 Heróis (2018)', type: 'movie', logo: '' },
+    {
+      fetchText: async (url) => {
+        if (url.includes('/pesquisar/')) {
+          return `
+            <html><body>
+              <img class="thumbnail-img" src="https://cdn.ad/missao-resgate-de-natal.jpg" />
+              <a href="/filmes/filme-111111/">Missão Resgate de Natal</a>
+              <a href="/filmes/filme-266450/">My Hero Academia: 2 Heróis</a>
+            </body></html>
+          `;
+        }
+        if (url.includes('/filmes/filme-266450/')) {
+          return `
+            <html><head>
+              <meta property="og:title" content="My Hero Academia: 2 Heróis" />
+              <meta property="og:image" content="https://img.adorocinema.com/mha-2-herois.jpg" />
+              <script type="application/ld+json">{"name":"My Hero Academia: 2 Heróis","description":"Deku e All Might visitam a I-Expo em uma ilha científica."}</script>
+            </head></html>
+          `;
+        }
+        return '';
+      },
+      fetchJson: async () => ({})
+    }
+  );
+  assert.equal(validMeta.poster, 'https://img.adorocinema.com/mha-2-herois.jpg');
+  assert.equal(validMeta.synopsis, 'Deku e All Might visitam a I-Expo em uma ilha científica.');
+
+  // 5. app.js protege openMovieDetailModal / openSeriesDetailModal contra sobrescrita e limpa cache envenenado
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  assert.match(appJs, /const hasOriginalPoster = Boolean\(series\.logo && series\.logo !== 'assets\/logo\.svg' && !series\._logoFailed\);\s*if \(!hasOriginalPoster && meta\.poster\)/);
+  assert.match(appJs, /const hasOriginalPoster = Boolean\(movie\.logo && movie\.logo !== 'assets\/logo\.svg' && !movie\._logoFailed\);\s*if \(!hasOriginalPoster && meta\.poster\)/);
+
+  const loadStart = appJs.indexOf('  _loadPosterCache()');
+  assert.ok(loadStart >= 0);
+  let brace = appJs.indexOf('{', loadStart);
+  let depth = 0;
+  let loadSrc = '';
+  for (let i = brace; i < appJs.length; i++) {
+    if (appJs[i] === '{') depth++;
+    else if (appJs[i] === '}') {
+      depth--;
+      if (depth === 0) { loadSrc = appJs.slice(loadStart, i + 1); break; }
+    }
+  }
+  const store = new Map([
+    ['flui_poster_cache_v1', JSON.stringify([
+      ['movie:super mario bros', 'https://cdn.ad/missao-resgate-de-natal.jpg'],
+      ['movie:my hero academia', 'https://cdn.ad/missao-resgate-de-natal.jpg'],
+      ['movie:shrek', 'https://cdn.ad/missao-resgate-de-natal.jpg'],
+      ['movie:matrix', 'https://iptv.example/matrix.jpg'],
+      ['live:globo', 'https://cdn.tv/globo.png']
+    ])]
+  ]);
+  const fakeLs = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v))
+  };
+  const Loader = vm.runInNewContext(`(class Loader { ${loadSrc} })`, { localStorage: fakeLs });
+  const healed = new Loader()._loadPosterCache();
+  assert.equal(healed.has('movie:super mario bros'), false);
+  assert.equal(healed.has('movie:my hero academia'), false);
+  assert.equal(healed.has('movie:shrek'), false);
+  assert.equal(healed.get('movie:matrix'), 'https://iptv.example/matrix.jpg');
+  assert.equal(healed.get('live:globo'), 'https://cdn.tv/globo.png');
+});
+
 console.log(`\n========================================`);
 console.log(`Resultados dos Testes: ${passedTests}/${totalTests} passaram.`);
 console.log(`========================================\n`);
