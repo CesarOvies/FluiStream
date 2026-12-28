@@ -7616,6 +7616,128 @@ await test('Overlay SKY TV ao Vivo: navegação esquerda/direita, -12h/+12h/Agor
   }
 });
 
+await test('EPG responsivo em telas curtas/pequenas: sem corte vertical/horizontal e sem ultrapassar o display', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const androidCss = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const androidAppJs = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/app.js'), 'utf8');
+
+  // 1. Regras CSS que impedem corte do card EPG e overflow do display
+  assert.match(css, /\.player-epg-card\.player-epg-maximized\s*\{[^}]*flex:\s*0 1 auto;/);
+  assert.match(css, /\.epg-card-title-group\s*\{[^}]*flex:\s*1 1 auto;/);
+  assert.match(css, /\.player-epg-extended-list\s*\{[^}]*flex:\s*1 1 auto;/);
+  assert.match(css, /\.player-epg-extended-list\.is-channel-timeline\s+\.player-epg-extended-item\s*\{[^}]*min-height:\s*0;[^}]*max-height:\s*100%;/);
+  assert.match(css, /\.epg-ext-header\s*\{[^}]*flex-shrink:\s*0;/);
+  assert.match(css, /\.epg-ext-title\s*\{[^}]*flex-shrink:\s*0;/);
+  assert.match(css, /\.epg-ext-body\s*\{[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior-y:\s*contain;/);
+  assert.equal(css.includes('clamp(140px, 34dvh, 195px)'), false, 'Cap rígido clamp(140px, 34dvh, 195px) deve ser removido');
+  assert.match(css, /@container epg-card \(inline-size < 460px\)[\s\S]*?min-width:\s*min\(200px,\s*86cqi\);/);
+
+  const desktopIdx = css.indexOf('@media (min-width: 1200px)');
+  const short560Idx = css.indexOf('@media (max-height: 560px)');
+  const short400Idx = css.indexOf('@media (max-height: 400px)');
+  assert.ok(desktopIdx > 0 && short560Idx > desktopIdx && short400Idx > short560Idx,
+    '@media (max-height: 560px) e @media (max-height: 400px) devem vir após @media (min-width: 1200px)');
+
+  const short560Block = css.slice(short560Idx, short400Idx);
+  assert.match(short560Block, /\.split-main-pane\.has-live-epg\s+\.player-wrapper[\s\S]*?min-height:\s*clamp\(/);
+  assert.match(short560Block, /\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*flex:\s*0 1 auto;[^}]*max-height:\s*clamp\(/);
+
+  const short400Block = css.slice(short400Idx);
+  assert.match(short400Block, /\.split-main-pane\.has-live-epg\s+\.player-wrapper[\s\S]*?min-height:\s*clamp\(/);
+  assert.match(short400Block, /\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*max-height:\s*clamp\(/);
+
+  // 2. VM test: programa encerrado recentemente em displayList[0] e programa ao vivo em displayList[1]
+  // deve ocultar #player-current-prog-title para evitar duplicação e quebra em 2 linhas no cabeçalho
+  const extractMethod = (src, name) => {
+    const sig = src.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = src.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = src.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? src.length : start + sig.length + nextMatch;
+    return src.slice(start, end);
+  };
+  const makeEl = (initial = []) => {
+    const classes = new Set(initial);
+    return {
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      scrollLeft: 0,
+      style: {},
+      dataset: {},
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+        },
+        contains: (c) => classes.has(c)
+      }
+    };
+  };
+  const nowMs = Date.now();
+  const endedStart = new Date(nowMs - 3600_000);
+  const endedStop = new Date(nowMs - 60_000);
+  const liveStart = new Date(nowMs - 60_000);
+  const liveStop = new Date(nowMs + 2940_000);
+  const epgMock = {
+    timeshiftHours: 0,
+    channels: new Map([['c1', {}]]),
+    getCurrentProgram: () => ({ title: 'Casos Arquivados: Mortes No Velho Oeste', progress: 2, remainingMinutes: 46 }),
+    getChannelTimeline: () => ({
+      programs: [
+        { title: 'Serial Killer: O Começo De Tudo', start: endedStart, stop: endedStop, desc: '' },
+        { title: 'Casos Arquivados: Mortes No Velho Oeste', start: liveStart, stop: liveStop, desc: '' }
+      ],
+      currentIndex: 1
+    }),
+    getChannelPrograms: () => [],
+    formatTime: (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+    formatShortDate: () => ''
+  };
+  const Harness = runInNewContext(`(class {
+    constructor() {
+      this.currentPlayingItem = { id: 'ae1', name: 'A&E UHD', tvgId: 'c1', type: 'live' };
+      this.browseEpgMode = 'channel';
+      this._lastExtendedEpgSig = '';
+      this.epg = epg;
+      this.dom = {
+        playerSection: { parentElement: { classList: makeEl().classList } },
+        playerTimelineRow: makeEl(['hidden']),
+        playerEpgCard: makeEl(['hidden']),
+        epgTimelineNavBtns: makeEl(['hidden']),
+        playerEpgExtendedHeader: makeEl(),
+        btnEpgModeChannel: makeEl(),
+        btnEpgModeAll: makeEl(),
+        inputBrowseEpgSearch: makeEl(),
+        currentProgramTitle: makeEl(),
+        currentProgramTime: makeEl(),
+        currentProgramRemaining: makeEl(),
+        currentProgramProgress: makeEl(),
+        progressThumb: makeEl(),
+        playerEpgExtendedList: makeEl(),
+        playerEpgExtendedCount: makeEl(),
+        browseEpgLoadMoreWrap: makeEl(['hidden'])
+      };
+    }
+    escapeHtml(s) { return String(s || ''); }
+    ${extractMethod(appJs, 'updateCurrentEpgDisplay')}
+  })`, { epg: epgMock, makeEl, ItemType: { LIVE: 'live' }, i18n: { get: (k) => k, currentLanguage: 'pt-BR' }, document: { activeElement: null } });
+
+  const h = new Harness();
+  h.updateCurrentEpgDisplay();
+  assert.equal(h.dom.currentProgramTitle.classList.contains('hidden'), true,
+    'Título duplicado no topo deve ficar oculto mesmo quando o programa ao vivo está em displayList[1]');
+
+  // 3. Assets Android sincronizados byte-a-byte
+  assert.equal(androidCss, css, 'Asset Android css/style.css deve estar idêntico a src/web/css/style.css');
+  assert.equal(androidAppJs, appJs, 'Asset Android js/app.js deve estar idêntico a src/web/js/app.js');
+});
+
 console.log(`\n========================================`);
 console.log(`Resultados dos Testes: ${passedTests}/${totalTests} passaram.`);
 console.log(`========================================\n`);
