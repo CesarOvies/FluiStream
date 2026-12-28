@@ -53,8 +53,20 @@ class TvFocusHelper(
 
     private fun handlePlayerKeyEvent(event: KeyEvent): KeyEventResult {
         if (videoPlayerManager.isLiveStream()) {
-            val hudVisible = videoPlayerManager.isControllerFullyVisible()
             when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        videoPlayerManager.stepLiveEpgProgram(-1)
+                    }
+                    return KeyEventResult.CONSUMED
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        videoPlayerManager.stepLiveEpgProgram(1)
+                    }
+                    return KeyEventResult.CONSUMED
+                }
+                KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_CHANNEL_UP,
                 KeyEvent.KEYCODE_PAGE_UP -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -62,6 +74,7 @@ class TvFocusHelper(
                     }
                     return KeyEventResult.CONSUMED
                 }
+                KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_CHANNEL_DOWN,
                 KeyEvent.KEYCODE_PAGE_DOWN -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -69,21 +82,28 @@ class TvFocusHelper(
                     }
                     return KeyEventResult.CONSUMED
                 }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (!hudVisible) {
-                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                            dispatchLiveChannelStep(-1)
-                        }
-                        return KeyEventResult.CONSUMED
+                KeyEvent.KEYCODE_PROG_RED,
+                KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        videoPlayerManager.jumpLiveEpgHours(-12)
                     }
+                    return KeyEventResult.CONSUMED
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (!hudVisible) {
-                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                            dispatchLiveChannelStep(1)
-                        }
-                        return KeyEventResult.CONSUMED
+                KeyEvent.KEYCODE_PROG_GREEN,
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        videoPlayerManager.jumpLiveEpgHours(12)
                     }
+                    return KeyEventResult.CONSUMED
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_INFO -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        videoPlayerManager.toggleLiveEpgOverlay()
+                    }
+                    return KeyEventResult.CONSUMED
                 }
             }
         }

@@ -93,6 +93,13 @@ class FluiStreamApp {
     this._detailModalLoadToken = 0;
     this._playerToolsReturnFocus = null;
     this._epgRankingDirty = false;
+    this._skyEpgPrograms = [];
+    this._skyEpgCurrentIndex = -1;
+    this._skyEpgFocusIdx = 0;
+    this._skyEpgChannelId = null;
+    this._skyEpgHovering = false;
+    this._skyEpgManualHidden = false;
+    this._lastAndroidSkySig = '';
 
     this.init();
   }
@@ -235,6 +242,28 @@ class FluiStreamApp {
       iconCenterPlay: document.getElementById('icon-center-play'),
       playerTimelineRow: document.getElementById('player-timeline-row'),
       playerEpgCard: document.getElementById('player-epg-card'),
+      epgTimelineNavBtns: document.getElementById('epg-timeline-nav-btns'),
+      btnEpgTimelinePrev: document.getElementById('btn-epg-timeline-prev'),
+      btnEpgTimelineNext: document.getElementById('btn-epg-timeline-next'),
+      liveSkyEpgOverlay: document.getElementById('live-sky-epg-overlay'),
+      skyEpgDate: document.getElementById('sky-epg-date'),
+      skyEpgTimeMarkers: document.getElementById('sky-epg-time-markers'),
+      skyEpgNowTick: document.getElementById('sky-epg-now-tick'),
+      skyEpgClock: document.getElementById('sky-epg-clock'),
+      btnSkyEpgTools: document.getElementById('btn-sky-epg-tools'),
+      btnSkyEpgExitFs: document.getElementById('btn-sky-epg-exit-fs'),
+      skyEpgChNum: document.getElementById('sky-epg-ch-num'),
+      skyEpgChLogo: document.getElementById('sky-epg-ch-logo'),
+      skyEpgChName: document.getElementById('sky-epg-ch-name'),
+      btnSkyChPrev: document.getElementById('btn-sky-ch-prev'),
+      btnSkyChNext: document.getElementById('btn-sky-ch-next'),
+      skyEpgTrack: document.getElementById('sky-epg-track'),
+      btnSkyJumpBack: document.getElementById('btn-sky-jump-back'),
+      btnSkyJumpFwd: document.getElementById('btn-sky-jump-fwd'),
+      btnSkyJumpNow: document.getElementById('btn-sky-jump-now'),
+      skyEpgFocusTime: document.getElementById('sky-epg-focus-time'),
+      skyEpgFocusBadge: document.getElementById('sky-epg-focus-badge'),
+      skyEpgFocusDesc: document.getElementById('sky-epg-focus-desc'),
       btnEpgModeChannel: document.getElementById('btn-epg-mode-channel'),
       btnEpgModeAll: document.getElementById('btn-epg-mode-all'),
       inputBrowseEpgSearch: document.getElementById('input-browse-epg-search'),
@@ -651,6 +680,8 @@ class FluiStreamApp {
         if (this.player) {
           this.player._isDesktopFullscreen = isFs;
         }
+        this._skyEpgManualHidden = false;
+        this.syncLiveSkyEpgOverlay?.({ resetFocus: isFs, wake: isFs });
         this.wakePlayerControls();
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => this.updateNativeOverlayVisibility());
@@ -658,6 +689,14 @@ class FluiStreamApp {
         setTimeout(() => {
           if (this.currentPlayingItem) this.updateNativeOverlayVisibility();
         }, 120);
+      });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('fluistream-fullscreen-changed', (e) => {
+        const isFs = Boolean(e?.detail?.fullscreen);
+        this._skyEpgManualHidden = false;
+        this.syncLiveSkyEpgOverlay?.({ resetFocus: isFs, wake: isFs });
+        if (this.currentPlayingItem) this.wakePlayerControls();
       });
     }
   }
@@ -876,6 +915,12 @@ class FluiStreamApp {
       } catch {
         this.dom.headerClockDate.textContent = now.toLocaleDateString();
       }
+    }
+    if (this.dom.skyEpgClock) {
+      this.dom.skyEpgClock.textContent = this.dom.headerClockTime?.textContent || this.epg.formatTime(now);
+    }
+    if (this.isLiveTvPlaybackActive?.() && this.isPlayerFullscreen?.()) {
+      this.syncLiveSkyEpgOverlay?.({ resetFocus: false, wake: false });
     }
   }
 
@@ -1353,7 +1398,35 @@ class FluiStreamApp {
         this.updateCurrentEpgDisplay();
       });
     }
+    const scrollChannelTimelineBy = (direction) => {
+      const list = this.dom.playerEpgExtendedList;
+      if (!list || !list.classList.contains('is-channel-timeline')) return;
+      const firstCard = list.querySelector('.player-epg-extended-item');
+      const step = firstCard ? Math.max(220, firstCard.getBoundingClientRect().width + 12) : Math.max(260, Math.round(list.clientWidth * 0.75));
+      if (typeof list.scrollBy === 'function') {
+        list.scrollBy({ left: direction * step, behavior: 'smooth' });
+      } else {
+        list.scrollLeft += direction * step;
+      }
+    };
+    this.dom.btnEpgTimelinePrev?.addEventListener('click', () => scrollChannelTimelineBy(-1));
+    this.dom.btnEpgTimelineNext?.addEventListener('click', () => scrollChannelTimelineBy(1));
     if (this.dom.playerEpgExtendedList) {
+      this.dom.playerEpgExtendedList.addEventListener('wheel', (e) => {
+        const list = this.dom.playerEpgExtendedList;
+        if (!list.classList.contains('is-channel-timeline')) return;
+        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        const descEl = e.target.closest?.('.epg-ext-desc');
+        if (descEl && descEl.scrollHeight > descEl.clientHeight + 2) {
+          const atTop = descEl.scrollTop <= 0 && e.deltaY < 0;
+          const atBottom = descEl.scrollTop + descEl.clientHeight >= descEl.scrollHeight - 1 && e.deltaY > 0;
+          if (!atTop && !atBottom) return;
+        }
+        if (list.scrollWidth > list.clientWidth + 1) {
+          e.preventDefault();
+          list.scrollLeft += e.deltaY;
+        }
+      }, { passive: false });
       this.dom.playerEpgExtendedList.addEventListener('click', (e) => {
         const playCard = e.target.closest('[data-browse-epg-play-id]');
         if (!playCard) return;
@@ -1559,10 +1632,79 @@ class FluiStreamApp {
       });
     }
     const onFsWake = () => {
+      const isFs = Boolean(this.isPlayerFullscreen?.());
+      this._skyEpgManualHidden = false;
+      this.syncLiveSkyEpgOverlay?.({ resetFocus: isFs, wake: isFs });
       if (this.currentPlayingItem) this.wakePlayerControls();
     };
     document.addEventListener('fullscreenchange', onFsWake);
     document.addEventListener('webkitfullscreenchange', onFsWake);
+
+    // SKY Live TV Fullscreen EPG Overlay Events
+    if (this.dom.liveSkyEpgOverlay) {
+      ['click', 'pointerdown', 'mousedown', 'dblclick'].forEach(evt => {
+        this.dom.liveSkyEpgOverlay.addEventListener(evt, (e) => {
+          e.stopPropagation();
+          if (this.currentPlayingItem) this.wakePlayerControls();
+        });
+      });
+      this.dom.liveSkyEpgOverlay.addEventListener('mouseenter', () => {
+        this._skyEpgHovering = true;
+        this.dom.playerContainer?.classList.add('sky-epg-pinned');
+        this.clearPlayerIdleTimer();
+      });
+      this.dom.liveSkyEpgOverlay.addEventListener('mouseleave', () => {
+        this._skyEpgHovering = false;
+        this.dom.playerContainer?.classList.remove('sky-epg-pinned');
+        if (this.currentPlayingItem) this.wakePlayerControls();
+      });
+      this.dom.skyEpgTrack?.addEventListener('wheel', (e) => {
+        const track = this.dom.skyEpgTrack;
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && track.scrollWidth > track.clientWidth + 1) {
+          e.preventDefault();
+          track.scrollLeft += e.deltaY;
+        }
+      }, { passive: false });
+      this.dom.skyEpgTrack?.addEventListener('click', (e) => {
+        const progBtn = e.target.closest?.('[data-sky-idx]');
+        if (!progBtn) return;
+        const idx = parseInt(progBtn.getAttribute('data-sky-idx'), 10);
+        if (Number.isFinite(idx)) {
+          this._skyEpgFocusIdx = idx;
+          this._renderSkyEpgOverlayState();
+          this.wakePlayerControls();
+        }
+      });
+    }
+    this.dom.btnSkyJumpBack?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.jumpSkyEpgHours(-12);
+    });
+    this.dom.btnSkyJumpFwd?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.jumpSkyEpgHours(12);
+    });
+    this.dom.btnSkyJumpNow?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.jumpSkyEpgToNow();
+    });
+    this.dom.btnSkyChPrev?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.navigateChannel(-1);
+    });
+    this.dom.btnSkyChNext?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.navigateChannel(1);
+    });
+    this.dom.btnSkyEpgTools?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._playerToolsReturnFocus = e.currentTarget;
+      this.togglePlayerToolsMenu();
+    });
+    this.dom.btnSkyEpgExitFs?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.player?.toggleFullscreen();
+    });
     if (this.dom.btnPlayerStop) this.dom.btnPlayerStop.addEventListener('click', () => this.stopPlayback());
     if (this.dom.btnPlayerClose) this.dom.btnPlayerClose.addEventListener('click', () => this.closePlayerAndReset());
     if (this.dom.btnPlayerFullscreen) {
@@ -2428,6 +2570,11 @@ class FluiStreamApp {
           this.navigateChannel?.(e.key === 'ArrowUp' ? -1 : 1);
           return;
         }
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && isLivePlaying && inFullscreen) {
+          e.preventDefault();
+          this.stepSkyEpgProgram?.(e.key === 'ArrowLeft' ? -1 : 1);
+          return;
+        }
         if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && inPlayerRange) {
           e.preventDefault();
           this.seekRelative?.(e.key === 'ArrowLeft' ? -10 : 10);
@@ -2479,6 +2626,17 @@ class FluiStreamApp {
       this.player.toggleMute();
     } else if ((e.key === 'f' || e.key === 'F') && !isModalOpen) {
       this.player.toggleFullscreen();
+    } else if (!isModalOpen && this.isLiveTvPlaybackActive?.() && this.isPlayerFullscreen?.()) {
+      if (e.key === '[' || e.key === 'F1') {
+        e.preventDefault();
+        this.jumpSkyEpgHours?.(-12);
+      } else if (e.key === ']' || e.key === 'F2') {
+        e.preventDefault();
+        this.jumpSkyEpgHours?.(12);
+      } else if (e.key === 'i' || e.key === 'I' || e.key === 'g' || e.key === 'G') {
+        e.preventDefault();
+        this.toggleLiveSkyEpgOverlay?.();
+      }
     }
   }
 
@@ -2488,22 +2646,27 @@ class FluiStreamApp {
     this.dom.playerContainer?.classList.remove('is-user-idle');
   }
 
-  wakePlayerControls() {
+  wakePlayerControls(durationMs = null) {
     clearTimeout(this._playerIdleTimer);
     this._playerIdleTimer = null;
     this.dom.playerContainer?.classList.remove('is-user-idle');
+    this._skyEpgManualHidden = false;
 
     const menuClosed = !this.dom.playerToolsMenu || this.dom.playerToolsMenu.classList.contains('hidden');
-    if (this._isPlayerPlaying && this.currentPlayingItem && menuClosed) {
+    const isLiveFs = Boolean(this.isLiveTvPlaybackActive?.() && this.isPlayerFullscreen?.());
+    const timeoutMs = Number.isFinite(durationMs) && durationMs > 0
+      ? durationMs
+      : (isLiveFs ? 5000 : 2500);
+    if (this._isPlayerPlaying && this.currentPlayingItem && menuClosed && !this._skyEpgHovering) {
       this._playerIdleTimer = setTimeout(() => {
         const stillClosed = !this.dom.playerToolsMenu || this.dom.playerToolsMenu.classList.contains('hidden');
-        if (!this._isPlayerPlaying || !this.currentPlayingItem || !stillClosed) return;
+        if (!this._isPlayerPlaying || !this.currentPlayingItem || !stillClosed || this._skyEpgHovering) return;
         this.dom.playerContainer?.classList.add('is-user-idle');
         const active = typeof document !== 'undefined' ? document.activeElement : null;
         if (active && (active === this.dom.btnPlayerTools || active === this.dom.btnPlayerCenterToggle)) {
           active.blur?.();
         }
-      }, 2500);
+      }, timeoutMs);
     }
   }
 
@@ -2725,6 +2888,28 @@ class FluiStreamApp {
     if (candidates.length === 0) return false;
 
     const current = document.activeElement;
+    if (!isScopedOverlay && (direction === 'ArrowRight' || direction === 'ArrowLeft') && current?.classList?.contains('player-epg-extended-item')) {
+      const timelineList = current.closest?.('.player-epg-extended-list.is-channel-timeline');
+      if (timelineList) {
+        const sibling = direction === 'ArrowRight' ? current.nextElementSibling : current.previousElementSibling;
+        if (sibling && sibling.classList?.contains('player-epg-extended-item')) {
+          sibling.focus({ preventScroll: false });
+          sibling.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+          return true;
+        }
+        if (direction === 'ArrowLeft') {
+          const backTarget = candidates.find(el => el.matches?.('.sidebar-item-row.playing'))
+            || candidates.find(el => el.matches?.('.sidebar-item-row'))
+            || candidates.find(el => el.closest?.('.player-meta-bar'));
+          if (backTarget && typeof backTarget.focus === 'function') {
+            backTarget.focus({ preventScroll: false });
+            backTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            return true;
+          }
+        }
+        return true;
+      }
+    }
     if (!current || !scopeRoot.contains(current) || !current.matches(selector)) {
       const initial = (isModalOpen
         ? candidates.find(c => !c.closest('.modal-header')) || candidates[0]
@@ -4783,6 +4968,7 @@ class FluiStreamApp {
           <div class="epg-prog-chip is-now" tabindex="0">
             <div class="epg-prog-chip-time">${this.escapeHtml(i18n.get('epgTimelineNow'))} • ${cur.formattedStart} - ${cur.formattedStop}</div>
             <div class="epg-prog-chip-title">${this.escapeHtml(cur.title)}</div>
+            ${cur.desc ? `<div class="epg-prog-chip-desc">${this.escapeHtml(cur.desc)}</div>` : ''}
           </div>
         `);
       }
@@ -4791,6 +4977,7 @@ class FluiStreamApp {
           <div class="epg-prog-chip" tabindex="0">
             <div class="epg-prog-chip-time">${p.formattedStart} - ${p.formattedStop}</div>
             <div class="epg-prog-chip-title">${this.escapeHtml(p.title)}</div>
+            ${p.desc ? `<div class="epg-prog-chip-desc">${this.escapeHtml(p.desc)}</div>` : ''}
           </div>
         `);
       });
@@ -7644,6 +7831,8 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
 
     this._syncPlayerAutoReconnect(cfg);
     this.player.playStream(item, cfg.corsProxy, activeStreamMode, activeEngine);
+    this._skyEpgManualHidden = false;
+    this.syncLiveSkyEpgOverlay?.({ resetFocus: true, wake: true });
     this._schedulePlayingRowFocusSync(item);
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => this.updateNativeOverlayVisibility());
@@ -7660,6 +7849,15 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     }
     this.currentPlayingItem = null;
     this._isPlayerPlaying = false;
+    this._skyEpgPrograms = [];
+    this._skyEpgChannelId = null;
+    this._skyEpgCurrentIndex = -1;
+    this._skyEpgFocusIdx = 0;
+    this._skyEpgHovering = false;
+    this._skyEpgManualHidden = false;
+    this._lastAndroidSkySig = '';
+    this.dom.playerContainer?.classList.remove('is-live-sky-active', 'sky-epg-pinned');
+    this.dom.liveSkyEpgOverlay?.classList.add('hidden');
     this.clearPlayerIdleTimer();
     this.browseEpgMode = 'all';
     this._lastExtendedEpgSig = '';
@@ -7951,6 +8149,11 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     this.dom.btnEpgModeAll?.classList.toggle('active', mode === 'all');
     this.dom.inputBrowseEpgSearch?.classList.toggle('hidden', mode !== 'all');
     this.dom.playerEpgExtendedHeader?.classList.toggle('hidden', mode === 'channel');
+    this.dom.playerEpgCard?.classList.toggle('is-all-channels', mode === 'all');
+    this.dom.playerEpgExtendedList?.classList.toggle('is-channel-timeline', mode === 'channel');
+    if (mode !== 'channel') {
+      this.dom.epgTimelineNavBtns?.classList.add('hidden');
+    }
 
     let prog = null;
     if (hasPlayingLive) {
@@ -7984,34 +8187,61 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
 
     if (mode === 'channel') {
       this.dom.browseEpgLoadMoreWrap?.classList.add('hidden');
-      const allProgs = this.epg.getChannelPrograms(this.currentPlayingItem.tvgId, this.currentPlayingItem.name);
-      const nowMs = Date.now();
-      const schedule = allProgs.filter(p => p.stop.getTime() >= nowMs - 300000);
-      const list = schedule.length > 0 ? schedule : allProgs;
-      const sig = `ch|${this.currentPlayingItem.id}|${this.epg.timeshiftHours}|${prog?.title || ''}|${list.length}|${this.epg.channels.size}`;
-      if (list.length === 0) {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const timeline = typeof this.epg.getChannelTimeline === 'function'
+        ? this.epg.getChannelTimeline(this.currentPlayingItem.tvgId, this.currentPlayingItem.name, now, { pastHours: 2, futureHours: 36 })
+        : { programs: this.epg.getChannelPrograms(this.currentPlayingItem.tvgId, this.currentPlayingItem.name), currentIndex: 0 };
+      const list = (timeline.programs || []).filter(p => p.stop.getTime() >= nowMs - 300000);
+      const displayList = list.length > 0 ? list : (timeline.programs || []);
+      this.dom.epgTimelineNavBtns?.classList.toggle('hidden', displayList.length <= 1);
+      const minBucket = Math.floor(nowMs / 60000);
+      const sig = `ch-tl|${this.currentPlayingItem.id}|${this.epg.timeshiftHours}|${prog?.title || ''}|${displayList.length}|${this.epg.channels.size}|${minBucket}`;
+      if (displayList.length === 0) {
         this.dom.currentProgramTitle?.classList.remove('hidden');
       } else {
-        const firstIsCurrent = Boolean(prog && (list[0].title === prog.title || (nowMs >= list[0].start.getTime() && nowMs < list[0].stop.getTime())));
+        const firstIsCurrent = Boolean(prog && (displayList[0].title === prog.title || (nowMs >= displayList[0].start.getTime() && nowMs < displayList[0].stop.getTime())));
         this.dom.currentProgramTitle?.classList.toggle('hidden', firstIsCurrent);
       }
-      if (sig === this._lastExtendedEpgSig) return;
+      if (sig === this._lastExtendedEpgSig) {
+        this.syncLiveSkyEpgOverlay?.({ resetFocus: false, wake: false });
+        return;
+      }
       this._lastExtendedEpgSig = sig;
 
       if (this.dom.playerEpgExtendedCount) {
-        this.dom.playerEpgExtendedCount.textContent = list.length > 0 ? `${list.length}` : '';
+        this.dom.playerEpgExtendedCount.textContent = displayList.length > 0 ? `${displayList.length}` : '';
       }
 
-      if (list.length === 0) {
+      if (displayList.length === 0) {
         this.dom.playerEpgExtendedList.innerHTML = `<p class="help-text">${this.escapeHtml(i18n.get('noEpgAvailable'))}</p>`;
       } else {
-        this.dom.playerEpgExtendedList.innerHTML = list.map(p => {
-          const isNow = nowMs >= p.start.getTime() && nowMs < p.stop.getTime();
+        const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+        const lang = i18n.currentLanguage || 'pt-BR';
+        this.dom.playerEpgExtendedList.innerHTML = displayList.map(p => {
+          const startMs = p.start.getTime();
+          const stopMs = p.stop.getTime();
+          const isNow = nowMs >= startMs && nowMs < stopMs;
+          const isPast = stopMs <= nowMs;
           const startStr = this.epg.formatTime(p.start);
           const stopStr = this.epg.formatTime(p.stop);
+          const dayKey = `${p.start.getFullYear()}-${p.start.getMonth()}-${p.start.getDate()}`;
+          const dateLabel = (dayKey !== todayKey && typeof this.epg.formatShortDate === 'function')
+            ? `${this.epg.formatShortDate(p.start, lang)} • `
+            : '';
+          const totalMin = Math.max(1, Math.round((stopMs - startMs) / 60000));
+          const remMin = isNow ? Math.max(0, Math.round((stopMs - nowMs) / 60000)) : 0;
+          const pct = isNow && stopMs > startMs ? Math.min(100, Math.max(0, Math.round(((nowMs - startMs) / (stopMs - startMs)) * 100))) : 0;
+          const metaRight = isNow
+            ? `${remMin} min ${this.escapeHtml(i18n.get('epgTimeRemaining'))}`
+            : (isPast ? this.escapeHtml(i18n.get('epgEnded')) : `${totalMin} min`);
           return `
-            <div class="player-epg-extended-item ${isNow ? 'is-now' : ''}" tabindex="0">
-              <span class="epg-ext-time">${isNow ? `${this.escapeHtml(i18n.get('epgTimelineNow'))} • ` : ''}${startStr} - ${stopStr}</span>
+            <div class="player-epg-extended-item ${isNow ? 'is-now' : (isPast ? 'is-past' : '')}" tabindex="0">
+              <div class="epg-ext-header">
+                <span class="epg-ext-time">${isNow ? `<span class="epg-ext-live-dot" aria-hidden="true"></span>${this.escapeHtml(i18n.get('epgTimelineNow'))} • ` : this.escapeHtml(dateLabel)}${startStr} - ${stopStr}</span>
+                <span class="epg-ext-duration">${metaRight}</span>
+              </div>
+              ${isNow ? `<div class="epg-ext-progress"><div class="epg-ext-progress-fill" style="width:${pct}%"></div></div>` : ''}
               <div class="epg-ext-body">
                 <div class="epg-ext-title">${this.escapeHtml(p.title)}</div>
                 ${p.desc ? `<div class="epg-ext-desc">${this.escapeHtml(p.desc)}</div>` : ''}
@@ -8019,7 +8249,11 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
             </div>
           `;
         }).join('');
+        if (this.dom.playerEpgExtendedList.scrollLeft !== 0) {
+          this.dom.playerEpgExtendedList.scrollLeft = 0;
+        }
       }
+      this.syncLiveSkyEpgOverlay?.({ resetFocus: false, wake: false });
       return;
     }
 
@@ -8063,6 +8297,282 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
         this.dom.btnBrowseEpgLoadMore.textContent = i18n.get('btnLoadMore', { shown: visible.length, total: ordered.length });
       }
     }
+    this.syncLiveSkyEpgOverlay?.({ resetFocus: false, wake: false });
+  }
+
+  _getLiveChannelNumber(item) {
+    if (!item) return '';
+    const liveList = (Array.isArray(this.currentFilteredItems) && this.currentFilteredItems.some(x => x?.type === ItemType.LIVE))
+      ? this.currentFilteredItems.filter(x => x?.type === ItemType.LIVE)
+      : (this.playlist?.items || []).filter(x => x?.type === ItemType.LIVE);
+    const idx = liveList.findIndex(x => String(x.id) === String(item.id));
+    return idx >= 0 ? String(idx + 1) : '';
+  }
+
+  syncLiveSkyEpgOverlay(opts = {}) {
+    const isLive = Boolean(this.isLiveTvPlaybackActive?.());
+    const inFs = Boolean(this.isPlayerFullscreen?.());
+    this.dom.playerContainer?.classList.toggle('is-live-sky-active', isLive);
+    if (!isLive) {
+      this.dom.liveSkyEpgOverlay?.classList.add('hidden');
+      this._skyEpgPrograms = [];
+      this._skyEpgChannelId = null;
+      this._skyEpgCurrentIndex = -1;
+      return;
+    }
+
+    const item = this.currentPlayingItem;
+    const now = new Date();
+    const nowMs = now.getTime();
+    const lang = i18n.currentLanguage || 'pt-BR';
+    const timeline = typeof this.epg.getChannelTimeline === 'function'
+      ? this.epg.getChannelTimeline(item.tvgId, item.name, now, { pastHours: 12, futureHours: 36 })
+      : { programs: [], currentIndex: -1 };
+    const channelChanged = String(this._skyEpgChannelId) !== String(item.id);
+    this._skyEpgChannelId = item.id;
+    this._skyEpgPrograms = timeline.programs || [];
+    this._skyEpgCurrentIndex = timeline.currentIndex;
+
+    if (channelChanged || opts.resetFocus || this._skyEpgFocusIdx < 0 || this._skyEpgFocusIdx >= this._skyEpgPrograms.length) {
+      this._skyEpgFocusIdx = Math.max(0, timeline.currentIndex);
+    }
+
+    if (typeof window !== 'undefined' && typeof window.androidBridge?.setLiveEpgOverlayData === 'function') {
+      const qualityBadge = EPGParser.extractQualityBadge ? EPGParser.extractQualityBadge(item.name) : '';
+      const payloadPrograms = this._skyEpgPrograms.map(p => ({
+        title: p.title || '',
+        desc: p.desc || '',
+        category: p.category || '',
+        startMs: p.startMs ?? p.start.getTime(),
+        stopMs: p.stopMs ?? p.stop.getTime(),
+        formattedStart: p.formattedStart || this.epg.formatTime(p.start),
+        formattedStop: p.formattedStop || this.epg.formatTime(p.stop),
+        dateLabel: typeof this.epg.formatShortDate === 'function' ? this.epg.formatShortDate(p.start, lang) : ''
+      }));
+      const payload = {
+        channelId: String(item.id || ''),
+        channelNumber: this._getLiveChannelNumber(item),
+        channelName: item.name || '',
+        qualityBadge,
+        nowMs,
+        currentIndex: timeline.currentIndex,
+        noEpgLabel: i18n.get('noEpgAvailable'),
+        endedLabel: i18n.get('epgEnded'),
+        nowLabel: i18n.get('epgBackToNow'),
+        minus12Label: i18n.get('epgJumpMinus12h'),
+        plus12Label: i18n.get('epgJumpPlus12h'),
+        remainingSuffix: i18n.get('epgTimeRemaining'),
+        navHint: i18n.get('epgNavHint'),
+        programs: payloadPrograms
+      };
+      const sig = `${payload.channelId}|${payload.currentIndex}|${Math.floor(nowMs / 60000)}|${payloadPrograms.length}|${payloadPrograms[0]?.title || ''}`;
+      if (sig !== this._lastAndroidSkySig || channelChanged) {
+        this._lastAndroidSkySig = sig;
+        try {
+          window.androidBridge.setLiveEpgOverlayData(JSON.stringify(payload));
+        } catch (_) { /* ignore bridge serialization errors */ }
+      }
+    }
+
+    if (!this.dom.liveSkyEpgOverlay) return;
+    const shouldShow = isLive && inFs && !this._skyEpgManualHidden;
+    this.dom.liveSkyEpgOverlay.classList.toggle('hidden', !shouldShow);
+    if (!shouldShow) return;
+
+    this._renderSkyEpgOverlayState(now);
+    if (opts.wake) {
+      this.wakePlayerControls(5000);
+    }
+  }
+
+  _renderSkyEpgOverlayState(now = new Date()) {
+    const item = this.currentPlayingItem;
+    if (!item || !this.dom.liveSkyEpgOverlay) return;
+    const nowMs = now instanceof Date ? now.getTime() : Date.now();
+    const lang = i18n.currentLanguage || 'pt-BR';
+    const programs = this._skyEpgPrograms || [];
+    const curIdx = this._skyEpgCurrentIndex;
+    const focusIdx = programs.length > 0 ? Math.max(0, Math.min(programs.length - 1, this._skyEpgFocusIdx)) : -1;
+    this._skyEpgFocusIdx = focusIdx;
+    const focused = focusIdx >= 0 ? programs[focusIdx] : null;
+    const qualityBadge = typeof EPGParser.extractQualityBadge === 'function' ? EPGParser.extractQualityBadge(item.name) : '';
+
+    // Row 1: Date, 30-min ruler & white now tick
+    if (this.dom.skyEpgDate) {
+      const refDate = focused?.start || now;
+      this.dom.skyEpgDate.textContent = typeof this.epg.formatShortDate === 'function'
+        ? this.epg.formatShortDate(refDate, lang)
+        : refDate.toLocaleDateString(lang);
+    }
+    if (this.dom.skyEpgClock) {
+      this.dom.skyEpgClock.textContent = this.dom.headerClockTime?.textContent || this.epg.formatTime(now);
+    }
+    const anchorMs = focused ? focused.startMs : nowMs;
+    const anchorDate = new Date(anchorMs);
+    anchorDate.setSeconds(0, 0);
+    anchorDate.setMinutes(anchorDate.getMinutes() >= 30 ? 30 : 0);
+    const rulerStartMs = anchorDate.getTime();
+    const rulerSpanMs = 90 * 60000; // 3 half-hour intervals = 4 markers (e.g. 14:00, 14:30, 15:00, 15:30)
+    if (this.dom.skyEpgTimeMarkers) {
+      const markers = [];
+      for (let i = 0; i < 4; i++) {
+        markers.push(`<span>${this.epg.formatTime(new Date(rulerStartMs + i * 30 * 60000))}</span>`);
+      }
+      this.dom.skyEpgTimeMarkers.innerHTML = markers.join('');
+    }
+    if (this.dom.skyEpgNowTick) {
+      if (nowMs >= rulerStartMs && nowMs <= rulerStartMs + rulerSpanMs) {
+        const pct = Math.min(100, Math.max(0, ((nowMs - rulerStartMs) / rulerSpanMs) * 100));
+        this.dom.skyEpgNowTick.style.left = `${pct}%`;
+        this.dom.skyEpgNowTick.classList.remove('hidden');
+      } else {
+        this.dom.skyEpgNowTick.classList.add('hidden');
+      }
+    }
+
+    // Row 2: Channel cell + Horizontal program track
+    if (this.dom.skyEpgChNum) {
+      this.dom.skyEpgChNum.textContent = this._getLiveChannelNumber(item);
+    }
+    if (this.dom.skyEpgChName) {
+      this.dom.skyEpgChName.textContent = item.name || '';
+    }
+    if (this.dom.skyEpgChLogo) {
+      const logoUrl = this._getCachedPoster?.(item, false) || M3UParser.normalizeLogoUrl(item.logo) || '';
+      if (logoUrl) {
+        this.dom.skyEpgChLogo.src = logoUrl;
+        this.dom.skyEpgChLogo.classList.remove('hidden');
+      } else {
+        this.dom.skyEpgChLogo.classList.add('hidden');
+      }
+    }
+
+    if (this.dom.skyEpgTrack) {
+      if (programs.length === 0) {
+        this.dom.skyEpgTrack.innerHTML = `
+          <div class="sky-epg-prog is-focused">
+            <span class="sky-epg-prog-title">${this.escapeHtml(item.name || i18n.get('noEpgAvailable'))}</span>
+            ${qualityBadge ? `<span class="sky-epg-quality-badge">${this.escapeHtml(qualityBadge)}</span>` : ''}
+          </div>
+        `;
+      } else {
+        this.dom.skyEpgTrack.innerHTML = programs.map((p, idx) => {
+          const isFocused = idx === focusIdx;
+          const isNow = nowMs >= p.startMs && nowMs < p.stopMs;
+          const totalDur = Math.max(1, p.stopMs - p.startMs);
+          const pct = isNow ? Math.min(100, Math.max(0, Math.round(((nowMs - p.startMs) / totalDur) * 100))) : 0;
+          const showChevron = isNow || p.startMs < rulerStartMs;
+          return `
+            <button type="button" class="sky-epg-prog ${isFocused ? 'is-focused' : ''}" data-sky-idx="${idx}" role="option" aria-selected="${isFocused ? 'true' : 'false'}">
+              ${showChevron ? '<span class="sky-epg-prog-chevron" aria-hidden="true">‹</span>' : ''}
+              <span class="sky-epg-prog-title">${this.escapeHtml(p.title)}</span>
+              ${qualityBadge && (isFocused || isNow) ? `<span class="sky-epg-quality-badge">${this.escapeHtml(qualityBadge)}</span>` : ''}
+              ${!isFocused ? `<span class="sky-epg-prog-time-inline">${p.formattedStart}</span>` : ''}
+              ${isNow ? `<span class="sky-epg-prog-progress"><span class="sky-epg-prog-progress-fill" style="width:${pct}%"></span></span>` : ''}
+            </button>
+          `;
+        }).join('');
+        const focusedEl = this.dom.skyEpgTrack.querySelector('.sky-epg-prog.is-focused');
+        focusedEl?.scrollIntoView?.({ block: 'nearest', inline: 'start' });
+      }
+    }
+
+    // Row 3: Footer shortcuts + Focused program synopsis
+    if (this.dom.btnSkyJumpNow) {
+      this.dom.btnSkyJumpNow.classList.toggle('hidden', programs.length === 0 || curIdx < 0 || focusIdx === curIdx);
+    }
+    if (focused) {
+      const isNow = nowMs >= focused.startMs && nowMs < focused.stopMs;
+      const isPast = focused.stopMs <= nowMs;
+      const statusPart = isNow
+        ? ` • ${Math.max(0, Math.round((focused.stopMs - nowMs) / 60000))} min ${i18n.get('epgTimeRemaining')}`
+        : (isPast ? ` • ${i18n.get('epgEnded')}` : '');
+      if (this.dom.skyEpgFocusTime) {
+        this.dom.skyEpgFocusTime.textContent = `${focused.formattedStart} – ${focused.formattedStop}${statusPart}`;
+      }
+      if (this.dom.skyEpgFocusBadge) {
+        if (focused.category) {
+          this.dom.skyEpgFocusBadge.textContent = focused.category;
+          this.dom.skyEpgFocusBadge.classList.remove('hidden');
+        } else {
+          this.dom.skyEpgFocusBadge.classList.add('hidden');
+        }
+      }
+      if (this.dom.skyEpgFocusDesc) {
+        this.dom.skyEpgFocusDesc.textContent = focused.desc || '';
+      }
+    } else {
+      if (this.dom.skyEpgFocusTime) this.dom.skyEpgFocusTime.textContent = i18n.get('noEpgAvailable');
+      this.dom.skyEpgFocusBadge?.classList.add('hidden');
+      if (this.dom.skyEpgFocusDesc) this.dom.skyEpgFocusDesc.textContent = i18n.get('epgNavHint');
+    }
+  }
+
+  stepSkyEpgProgram(delta) {
+    if (!this.isLiveTvPlaybackActive?.() || !this.isPlayerFullscreen?.()) return false;
+    this._skyEpgManualHidden = false;
+    this.dom.liveSkyEpgOverlay?.classList.remove('hidden');
+    if (this._skyEpgPrograms.length === 0) {
+      this.syncLiveSkyEpgOverlay({ resetFocus: true, wake: true });
+      return false;
+    }
+    const step = Number(delta) < 0 ? -1 : 1;
+    this._skyEpgFocusIdx = Math.max(0, Math.min(this._skyEpgPrograms.length - 1, this._skyEpgFocusIdx + step));
+    this._renderSkyEpgOverlayState();
+    this.wakePlayerControls(5000);
+    return true;
+  }
+
+  jumpSkyEpgHours(hoursDelta) {
+    if (!this.isLiveTvPlaybackActive?.() || !this.isPlayerFullscreen?.()) return false;
+    const programs = this._skyEpgPrograms || [];
+    if (programs.length === 0) return false;
+    const dir = Number(hoursDelta) < 0 ? -1 : 1;
+    const curIdx = Math.max(0, Math.min(programs.length - 1, this._skyEpgFocusIdx));
+    const targetMs = programs[curIdx].startMs + Number(hoursDelta) * 3600000;
+    let bestIdx = curIdx;
+    let bestDiff = Infinity;
+    for (let i = 0; i < programs.length; i++) {
+      const diff = Math.abs(programs[i].startMs - targetMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === curIdx) {
+      bestIdx = Math.max(0, Math.min(programs.length - 1, curIdx + dir));
+    }
+    this._skyEpgManualHidden = false;
+    this._skyEpgFocusIdx = bestIdx;
+    this.dom.liveSkyEpgOverlay?.classList.remove('hidden');
+    this._renderSkyEpgOverlayState();
+    this.wakePlayerControls(5000);
+    return true;
+  }
+
+  jumpSkyEpgToNow() {
+    if (!this.isLiveTvPlaybackActive?.() || !this.isPlayerFullscreen?.()) return false;
+    if (this._skyEpgCurrentIndex < 0 || this._skyEpgPrograms.length === 0) return false;
+    this._skyEpgManualHidden = false;
+    this._skyEpgFocusIdx = this._skyEpgCurrentIndex;
+    this.dom.liveSkyEpgOverlay?.classList.remove('hidden');
+    this._renderSkyEpgOverlayState();
+    this.wakePlayerControls(5000);
+    return true;
+  }
+
+  toggleLiveSkyEpgOverlay() {
+    if (!this.isLiveTvPlaybackActive?.() || !this.isPlayerFullscreen?.()) return false;
+    const isIdle = Boolean(this.dom.playerContainer?.classList.contains('is-user-idle'));
+    const isHidden = Boolean(this.dom.liveSkyEpgOverlay?.classList.contains('hidden')) || isIdle;
+    if (isHidden) {
+      this._skyEpgManualHidden = false;
+      this.syncLiveSkyEpgOverlay({ resetFocus: false, wake: true });
+    } else {
+      this._skyEpgManualHidden = true;
+      this.dom.liveSkyEpgOverlay?.classList.add('hidden');
+    }
+    return true;
   }
 
   updateTrackSelectors({ audioTracks, subtitleTracks, currentAudioTrack, currentSubtitleTrack }) {

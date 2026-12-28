@@ -2130,6 +2130,9 @@ export class VideoPlayerController {
       this.notifyDesktopHost('EXIT_FULLSCREEN');
       this._resumePlaybackAfterFullscreenExit();
       this.reportLayout();
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('fluistream-fullscreen-changed', { detail: { fullscreen: false } }));
+      }
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => this.reportLayout());
       }
@@ -2174,6 +2177,9 @@ export class VideoPlayerController {
     target.classList?.add('is-fullscreen');
     this.notifyDesktopHost('ENTER_FULLSCREEN');
     this.reportLayout();
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('fluistream-fullscreen-changed', { detail: { fullscreen: true } }));
+    }
   }
 
   togglePlay() {

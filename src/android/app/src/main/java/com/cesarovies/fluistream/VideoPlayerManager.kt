@@ -60,7 +60,8 @@ class VideoPlayerManager(
     private val onClosed: () -> Unit,
     private val onFullscreenChanged: (Boolean) -> Unit = {},
     private val boostButton: Button? = null,
-    private val onImageBoostChanged: (String) -> Unit = {}
+    private val onImageBoostChanged: (String) -> Unit = {},
+    private val skyLiveEpgOverlay: SkyLiveEpgOverlay? = null
 ) {
 
     private var exoPlayer: ExoPlayer? = null
@@ -94,16 +95,12 @@ class VideoPlayerManager(
 
     init {
         boostButton?.setOnClickListener {
-            val currentIdx = boostCycle.indexOf(currentImageBoost).let { if (it >= 0) it else 0 }
-            val nextMode = boostCycle[(currentIdx + 1) % boostCycle.size]
-            setImageBoost(nextMode)
-            onImageBoostChanged(currentImageBoost)
+            cycleImageBoost()
         }
         updateBoostButtonText(currentImageBoost)
 
         aspectButton.setOnClickListener {
-            val nextIdx = (aspectCycle.indexOf(currentAspectRatio) + 1) % aspectCycle.size
-            setAspectRatio(aspectCycle[nextIdx])
+            cycleAspectRatio()
         }
 
         closeButton.setOnClickListener {
@@ -124,7 +121,7 @@ class VideoPlayerManager(
 
         playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
-                topHud.visibility = if (isFullscreenMode) visibility else View.GONE
+                topHud.visibility = if (isFullscreenMode && !isLiveStream()) visibility else View.GONE
             }
         )
         updateInteractionMode()
@@ -200,7 +197,13 @@ class VideoPlayerManager(
         updateInteractionMode()
         applyOverlayLayout()
         if (preserveFullscreen) {
-            playerView.showController()
+            if (isLiveStream()) {
+                playerView.hideController()
+                topHud.visibility = View.GONE
+                skyLiveEpgOverlay?.show()
+            } else {
+                playerView.showController()
+            }
         }
         onOpened()
 
@@ -253,12 +256,20 @@ class VideoPlayerManager(
         applyOverlayLayout()
         applyAspectRatio(currentAspectRatio)
         if (isFullscreenMode) {
-            topHud.visibility = View.VISIBLE
-            playerView.showController()
+            if (isLiveStream()) {
+                topHud.visibility = View.GONE
+                playerView.hideController()
+                skyLiveEpgOverlay?.show()
+            } else {
+                skyLiveEpgOverlay?.hide()
+                topHud.visibility = View.VISIBLE
+                playerView.showController()
+            }
             playerView.requestFocus()
         } else {
             playerView.hideController()
             topHud.visibility = View.GONE
+            skyLiveEpgOverlay?.hide()
         }
         onFullscreenChanged(isFullscreenMode)
     }
@@ -287,6 +298,7 @@ class VideoPlayerManager(
             player.clearMediaItems()
         }
         errorText.visibility = View.GONE
+        skyLiveEpgOverlay?.clear()
         updateInteractionMode()
         overlayContainer.visibility = View.GONE
         if (wasFullscreen) {
@@ -299,15 +311,33 @@ class VideoPlayerManager(
 
     private fun updateInteractionMode() {
         if (isFullscreenMode) {
-            playerView.useController = true
-            playerView.isClickable = false
-            playerView.setOnClickListener(null)
-            overlayContainer.isClickable = false
-            overlayContainer.setOnClickListener(null)
-            overlayContainer.isFocusable = false
-            playerView.isFocusable = true
-            topHud.visibility = View.VISIBLE
+            if (isLiveStream()) {
+                playerView.useController = false
+                playerView.hideController()
+                topHud.visibility = View.GONE
+                overlayContainer.isClickable = false
+                overlayContainer.setOnClickListener(null)
+                overlayContainer.isFocusable = false
+                playerView.isFocusable = true
+                playerView.isClickable = true
+                playerView.setOnClickListener {
+                    if (isFullscreenMode && isLiveStream()) {
+                        skyLiveEpgOverlay?.toggleOrWake()
+                    }
+                }
+            } else {
+                skyLiveEpgOverlay?.hide()
+                playerView.useController = true
+                playerView.isClickable = false
+                playerView.setOnClickListener(null)
+                overlayContainer.isClickable = false
+                overlayContainer.setOnClickListener(null)
+                overlayContainer.isFocusable = false
+                playerView.isFocusable = true
+                topHud.visibility = View.VISIBLE
+            }
         } else {
+            skyLiveEpgOverlay?.hide()
             playerView.useController = false
             playerView.hideController()
             topHud.visibility = View.GONE
@@ -388,7 +418,47 @@ class VideoPlayerManager(
         } else {
             player.play()
         }
-        playerView.showController()
+        if (isLiveStream()) {
+            skyLiveEpgOverlay?.show()
+        } else {
+            playerView.showController()
+        }
+    }
+
+    fun setLiveEpgOverlayData(json: String) {
+        skyLiveEpgOverlay?.updateData(json)
+    }
+
+    fun stepLiveEpgProgram(delta: Int): Boolean {
+        return skyLiveEpgOverlay?.stepProgram(delta) ?: false
+    }
+
+    fun jumpLiveEpgHours(hours: Int): Boolean {
+        return skyLiveEpgOverlay?.jumpHours(hours) ?: false
+    }
+
+    fun jumpLiveEpgToNow(): Boolean {
+        return skyLiveEpgOverlay?.jumpToNow() ?: false
+    }
+
+    fun toggleLiveEpgOverlay() {
+        skyLiveEpgOverlay?.toggleOrWake()
+    }
+
+    fun isLiveEpgOverlayVisible(): Boolean {
+        return skyLiveEpgOverlay?.isVisible() ?: false
+    }
+
+    fun cycleAspectRatio() {
+        val nextIdx = (aspectCycle.indexOf(currentAspectRatio) + 1) % aspectCycle.size
+        setAspectRatio(aspectCycle[nextIdx])
+    }
+
+    fun cycleImageBoost() {
+        val currentIdx = boostCycle.indexOf(currentImageBoost).let { if (it >= 0) it else 0 }
+        val nextMode = boostCycle[(currentIdx + 1) % boostCycle.size]
+        setImageBoost(nextMode)
+        onImageBoostChanged(currentImageBoost)
     }
 
     fun setAspectRatio(ratio: String) {
@@ -421,6 +491,7 @@ class VideoPlayerManager(
         boostStutterStrikes = 0
         allCandidateUrls = emptyList()
         lastVodResumePositionMs = 0L
+        skyLiveEpgOverlay?.clear()
         playerView.player = null
         exoPlayer?.release()
         exoPlayer = null
@@ -702,9 +773,13 @@ class VideoPlayerManager(
         startPlaybackUrl(url, resumePositionMs = resumePos, autoPlay = shouldPlay)
         applyAspectRatio(currentAspectRatio)
         if (isFullscreenMode) {
-            playerView.showController()
-            if (hadBoostFocus) {
-                boostButton?.requestFocus()
+            if (isLiveStream()) {
+                skyLiveEpgOverlay?.show()
+            } else {
+                playerView.showController()
+                if (hadBoostFocus) {
+                    boostButton?.requestFocus()
+                }
             }
         }
     }

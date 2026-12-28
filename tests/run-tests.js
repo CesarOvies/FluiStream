@@ -137,7 +137,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 327, `Esperado exatamente 327 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 334, `Esperado exatamente 334 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -5140,20 +5140,20 @@ await test('Player e EPG sobem sem #category-nav-bar, travam altura no viewport 
   assert.equal(css.includes('category-nav-bar'), false);
   assert.equal(appJs.includes('category-nav-bar'), false);
 
-  // Base vertical-stack: altura travada + overflow hidden + player comprimível + EPG com scroll interno
+  // Base: altura travada + overflow hidden + player preservando tamanho + EPG timeline horizontal com altura limitada
   assert.match(css, /\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 115px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
-  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-wrapper\s*\{[^}]*max-height:\s*clamp\(/);
-  assert.match(css, /\.player-epg-extended-list\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-wrapper\s*\{[^}]*flex:\s*1 1 auto;[^}]*max-height:\s*none;/);
+  assert.match(css, /\.player-epg-extended-list\.is-channel-timeline\s*\{[^}]*flex-direction:\s*row;[^}]*overflow-x:\s*auto;/);
 
   // Breakpoints <= 960px, <= 680px, max-height: 540px
   assert.match(css, /@media \(max-width: 960px\), \(max-height: 540px\) and \(max-width: 1024px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 108px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
   assert.match(css, /@media \(max-width: 680px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 135px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
   assert.match(css, /@media \(max-height: 540px\) and \(max-width: 1024px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 78px \+ var\(--hidden-header-h, 0px\)\);[^}]*overflow:\s*hidden;/);
 
-  // Desktop >= 1200px: linha única com player e EPG lado a lado ocupando 100% da altura
-  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\);[\s\S]*?overflow:\s*hidden;/);
-  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*grid-row:\s*1;/);
-  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*grid-row:\s*1;[^}]*height:\s*100%;/);
+  // Desktop >= 1200px: player largura/altura total acima + EPG timeline horizontal abaixo
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[\s\S]*?overflow:\s*hidden;/);
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*flex:\s*1 1 auto;[^}]*max-height:\s*none;/);
+  assert.match(css, /@media \(min-width: 1200px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card\.player-epg-maximized\s*\{[^}]*flex:\s*0 0 auto;[^}]*max-height:\s*clamp\(/);
 });
 
 console.log('\n--- 38. Testes de Notificação de Atualização na Tela (Toast + Centro de Notificações) ---');
@@ -5562,12 +5562,12 @@ await test('Bug 1: Layout Player + EPG trava altura no viewport, fecha dead-zone
   const androidCss = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/css/style.css'), 'utf8');
   assert.equal(androidCss, css, 'Asset Android css/style.css deve estar sincronizado com src/web/css/style.css');
 
-  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*max-height:\s*52%;/);
+  assert.match(css, /\.split-main-pane\.has-live-epg\s+\.player-section\s*\{[^}]*flex:\s*1 1 auto;[^}]*max-height:\s*none;/);
   assert.match(css, /body\.app-header-hidden\s+\.split-sidebar,\s*body\.app-header-hidden\s+\.split-main-pane\.has-live-epg\s*\{[^}]*height:\s*calc\(100vh - 1\.25rem\);[^}]*height:\s*calc\(100dvh - 1\.25rem\);[^}]*height:\s*calc\(var\(--app-vh, 100vh\) - 1\.25rem\);/);
   assert.match(css, /@media \(max-width:\s*1199px\)[\s\S]*?\.split-main-pane\.has-live-epg\s+\.player-epg-card/);
-  assert.match(css, /\.player-epg-card\.player-epg-maximized\s*\{[^}]*min-height:\s*0;[^}]*container-type:\s*inline-size;[^}]*container-name:\s*epg-card;/);
+  assert.match(css, /\.player-epg-card\.player-epg-maximized\s*\{[^}]*min-height:\s*0;[^}]*max-height:\s*clamp\([^}]*container-type:\s*inline-size;[^}]*container-name:\s*epg-card;/);
   const baseExtItemIdx = css.indexOf('.player-epg-extended-item {');
-  const containerIdx = css.indexOf('@container epg-card (inline-size < 420px)');
+  const containerIdx = css.indexOf('@container epg-card (inline-size < 460px)');
   assert.ok(baseExtItemIdx > 0 && containerIdx > baseExtItemIdx, '@container epg-card deve vir após a regra base .player-epg-extended-item');
 
   const formControlIdx = css.indexOf('body.is-android-app .form-control {');
@@ -7253,6 +7253,367 @@ await test('Workflows de CI e Release devem pular builds/release do app quando s
   assert.match(ciYml, /if:\s*needs\.detect-changes\.outputs\.app_changed == 'true'[\s\S]*Build Desktop Core|Build Desktop Core[\s\S]*if:\s*needs\.detect-changes\.outputs\.app_changed == 'true'/);
   const ciGateMatches = ciYml.match(/if:\s*needs\.detect-changes\.outputs\.app_changed == 'true'/g) || [];
   assert.equal(ciGateMatches.length, 4, 'Setup .NET, Build Desktop Core, build-desktop-windows e build-android devem ter gate app_changed');
+});
+
+console.log('\n--- 40. Testes de EPG Timeline Horizontal & Overlay SKY (TV ao Vivo Web + Android) ---');
+
+await test('EPG timeline horizontal: getChannelTimeline, extractQualityBadge, formatShortDate, janela -14h e renderização sem corte', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // 1. EPGParser helpers + janela -14h em XML > 4MB
+  assert.equal(EPGParser.extractQualityBadge('TELECINE ACTION FHD'), 'FHD');
+  assert.equal(EPGParser.extractQualityBadge('TV CLUBE [HD]'), 'HD');
+  assert.equal(EPGParser.extractQualityBadge('SPORTV 4K'), '4K');
+  assert.equal(EPGParser.extractQualityBadge('TV CULTURA'), '');
+
+  const fmtXmltv = (ms) => {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())} +0000`;
+  };
+  const nowMs = Date.now();
+  const xml = `<tv><channel id="c1"><display-name>TV Clube HD</display-name></channel>`
+    + `<programme start="${fmtXmltv(nowMs - 11 * 3600000)}" stop="${fmtXmltv(nowMs - 10 * 3600000)}" channel="c1"><title>Passado 11h</title><desc>Sinopse passada.</desc></programme>`
+    + `<programme start="${fmtXmltv(nowMs - 15 * 60000)}" stop="${fmtXmltv(nowMs + 45 * 60000)}" channel="c1"><title>Pulando a Vassoura</title><desc>Comédia romântica completa para exibir sem cortes.</desc><category>Filme</category></programme>`
+    + `<programme start="${fmtXmltv(nowMs + 45 * 60000)}" stop="${fmtXmltv(nowMs + 105 * 60000)}" channel="c1"><title>Jornal da Tarde</title><desc>Notícias ao vivo.</desc></programme>`
+    + `<programme start="${fmtXmltv(nowMs + 12 * 3600000)}" stop="${fmtXmltv(nowMs + 13 * 3600000)}" channel="c1"><title>Futuro 12h</title><desc>Programa da madrugada.</desc></programme>`
+    + `</tv>`;
+
+  const parser = new EPGParser().parse(xml);
+  const tl = parser.getChannelTimeline('c1', 'TV Clube HD', new Date(nowMs), { pastHours: 12, futureHours: 36 });
+  assert.equal(tl.programs.length, 4);
+  assert.equal(tl.currentIndex, 1);
+  assert.equal(tl.programs[1].isNow, true);
+  assert.equal(tl.programs[0].isPast, true);
+  assert.equal(tl.programs[2].isFuture, true);
+  assert.ok(tl.programs[1].progress > 0 && tl.programs[1].progress < 100);
+  assert.ok(parser.formatShortDate(new Date(nowMs), 'pt-BR').includes('/'));
+
+  // XML > 4MB deve manter programa de -11h (janela -14h) e podar de -72h
+  const bigXml = `<tv><channel id="c1"><display-name>C1</display-name></channel>`
+    + `<programme start="${fmtXmltv(nowMs - 72 * 3600000)}" stop="${fmtXmltv(nowMs - 71 * 3600000)}" channel="c1"><title>Muito Antigo</title></programme>`
+    + `<programme start="${fmtXmltv(nowMs - 11 * 3600000)}" stop="${fmtXmltv(nowMs - 10 * 3600000)}" channel="c1"><title>Dentro12h</title></programme>`
+    + `<!-- ${' '.repeat(4_100_000)} --></tv>`;
+  const bigParsed = new EPGParser().parse(bigXml);
+  assert.deepEqual((bigParsed.programmes.get('c1') || []).map(p => p.title), ['Dentro12h']);
+
+  // 2. HTML & CSS horizontal timeline + universal full text + Modern Web Guidance + Chromium 83 safe
+  assert.match(html, /id="epg-timeline-nav-btns"/);
+  assert.match(html, /id="btn-epg-timeline-prev"/);
+  assert.match(html, /id="btn-epg-timeline-next"/);
+  assert.match(css, /\.player-epg-extended-list\.is-channel-timeline\s*\{[^}]*flex-direction:\s*row;[^}]*overflow-x:\s*auto;[^}]*scroll-snap-type:\s*x proximity;/);
+  assert.match(css, /scrollbar-color:\s*var\(--epg-sb-thumb\)\s+var\(--epg-sb-track\);/);
+  assert.match(css, /@supports not \(scrollbar-color: auto\)/);
+  assert.match(css, /@property --epg-fade-start/);
+  assert.match(css, /@supports \(animation-timeline: scroll\(\)\)/);
+  assert.match(css, /\.player-epg-extended-list\.is-channel-timeline\s+\.player-epg-extended-item\s*\{[^}]*flex:\s*0 0 clamp\(250px, 34vw, 360px\);[^}]*flex:\s*0 0 clamp\(250px, 38cqi, 370px\);/);
+  assert.match(css, /\.epg-ext-title\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;/);
+  assert.match(css, /\.epg-ext-desc\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;/);
+
+  // 3. VM test de updateCurrentEpgDisplay() alternando modos channel (timeline) e all
+  const extractMethod = (src, name) => {
+    const sig = src.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = src.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = src.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? src.length : start + sig.length + nextMatch;
+    return src.slice(start, end);
+  };
+  const makeEl = (initial = []) => {
+    const classes = new Set(initial);
+    return {
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      scrollLeft: 42,
+      style: {},
+      dataset: {},
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+        },
+        contains: (c) => classes.has(c)
+      }
+    };
+  };
+  const Harness = runInNewContext(`(class {
+    constructor() {
+      this.currentPlayingItem = { id: 'ch1', name: 'TV Clube HD', tvgId: 'c1', type: 'live' };
+      this.browseEpgMode = 'channel';
+      this._lastExtendedEpgSig = '';
+      this.epg = epg;
+      this.dom = {
+        playerSection: { parentElement: { classList: makeEl().classList } },
+        playerTimelineRow: makeEl(['hidden']),
+        playerEpgCard: makeEl(['hidden']),
+        epgTimelineNavBtns: makeEl(['hidden']),
+        playerEpgExtendedHeader: makeEl(),
+        btnEpgModeChannel: makeEl(),
+        btnEpgModeAll: makeEl(),
+        inputBrowseEpgSearch: makeEl(),
+        currentProgramTitle: makeEl(),
+        currentProgramTime: makeEl(),
+        currentProgramRemaining: makeEl(),
+        currentProgramProgress: makeEl(),
+        progressThumb: makeEl(),
+        playerEpgExtendedList: makeEl(),
+        playerEpgExtendedCount: makeEl(),
+        browseEpgLoadMoreWrap: makeEl(['hidden'])
+      };
+    }
+    escapeHtml(s) { return String(s || ''); }
+    ${extractMethod(appJs, 'updateCurrentEpgDisplay')}
+  })`, { epg: parser, makeEl, ItemType: { LIVE: 'live' }, i18n: { get: (k) => k, currentLanguage: 'pt-BR' }, document: { activeElement: null } });
+
+  const h = new Harness();
+  h.updateCurrentEpgDisplay();
+  assert.equal(h.dom.playerEpgExtendedList.classList.contains('is-channel-timeline'), true);
+  assert.equal(h.dom.playerEpgCard.classList.contains('is-all-channels'), false);
+  assert.equal(h.dom.epgTimelineNavBtns.classList.contains('hidden'), false);
+  assert.ok(h.dom.playerEpgExtendedList.innerHTML.includes('Pulando a Vassoura'));
+  assert.ok(h.dom.playerEpgExtendedList.innerHTML.includes('Comédia romântica completa para exibir sem cortes.'));
+  assert.ok(h.dom.playerEpgExtendedList.innerHTML.includes('epg-ext-progress-fill'));
+  assert.equal(h.dom.playerEpgExtendedList.scrollLeft, 0);
+
+  h.browseEpgMode = 'all';
+  h._collectLiveEpgRows = () => [];
+  h._buildLiveEpgChannelRowsHtml = () => '';
+  h.updateCurrentEpgDisplay();
+  assert.equal(h.dom.playerEpgExtendedList.classList.contains('is-channel-timeline'), false);
+  assert.equal(h.dom.playerEpgCard.classList.contains('is-all-channels'), true);
+  assert.equal(h.dom.epgTimelineNavBtns.classList.contains('hidden'), true);
+});
+
+await test('Overlay SKY TV ao Vivo: navegação esquerda/direita, -12h/+12h/Agora, Android nativo e sincronia SHA-256', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { createHash } = await import('node:crypto');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const playerJs = readFileSync(resolve(rootDir, 'src/web/js/player.js'), 'utf8');
+
+  // 1. HTML & CSS SKY overlay + remoção de controles antigos no live fullscreen
+  for (const id of [
+    'live-sky-epg-overlay', 'sky-epg-date', 'sky-epg-time-markers', 'sky-epg-now-tick',
+    'sky-epg-ch-num', 'sky-epg-ch-name', 'sky-epg-track',
+    'btn-sky-jump-back', 'btn-sky-jump-fwd', 'btn-sky-jump-now',
+    'sky-epg-focus-time', 'sky-epg-focus-desc'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `ID #${id} ausente em index.html`);
+  }
+  assert.match(css, /\.sky-epg-prog\.is-focused\s*\{[^}]*#D91E3E[^}]*#7F0E22/);
+  assert.match(css, /\.player-wrapper\.is-live-sky-active:fullscreen\s+\.btn-player-tools\[aria-expanded="false"\]/);
+  assert.match(playerJs, /fluistream-fullscreen-changed/);
+
+  // 2. VM test do fluxo SKY (sync, step, jump ±12h, Agora, toggle, handleGlobalKeyDown)
+  const extractMethod = (src, name) => {
+    const sig = src.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = src.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    let paren = 0;
+    let brace = -1;
+    for (let i = src.indexOf('(', start); i < src.length; i++) {
+      if (src[i] === '(') paren++;
+      else if (src[i] === ')') {
+        paren--;
+        if (paren === 0) { brace = src.indexOf('{', i + 1); break; }
+      }
+    }
+    let depth = 0;
+    for (let i = brace; i < src.length; i++) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}') {
+        depth--;
+        if (depth === 0) return src.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Chave final não encontrada para ${name}`);
+  };
+  const makeEl = (initial = []) => {
+    const classes = new Set(initial);
+    return {
+      textContent: '',
+      innerHTML: '',
+      src: '',
+      style: {},
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+        },
+        contains: (c) => classes.has(c)
+      },
+      querySelector: () => ({ scrollIntoView: () => {} })
+    };
+  };
+
+  const nowMs = Date.now();
+  const fmtXmltv = (ms) => {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())} +0000`;
+  };
+  const epg = new EPGParser().parse(
+    `<tv><channel id="c1"><display-name>TV Clube HD</display-name></channel>`
+    + `<programme start="${fmtXmltv(nowMs - 12 * 3600000)}" stop="${fmtXmltv(nowMs - 11 * 3600000)}" channel="c1"><title>Madrugada</title><desc>Desc -12h</desc></programme>`
+    + `<programme start="${fmtXmltv(nowMs - 15 * 60000)}" stop="${fmtXmltv(nowMs + 45 * 60000)}" channel="c1"><title>Pulando a Vassoura</title><desc>Desc Agora</desc><category>Comédia</category></programme>`
+    + `<programme start="${fmtXmltv(nowMs + 45 * 60000)}" stop="${fmtXmltv(nowMs + 105 * 60000)}" channel="c1"><title>A Seguir</title><desc>Desc Futuro</desc></programme>`
+    + `<programme start="${fmtXmltv(nowMs + 12 * 3600000)}" stop="${fmtXmltv(nowMs + 13 * 3600000)}" channel="c1"><title>Noite</title><desc>Desc +12h</desc></programme>`
+    + `</tv>`
+  );
+
+  let isFs = true;
+  let androidPayload = null;
+  let wakeCalls = 0;
+  let seekCalls = [];
+  let zapCalls = [];
+  const SkyHarness = runInNewContext(`(class {
+    constructor() {
+      this.currentPlayingItem = { id: 'ch_1', name: 'TV Clube HD', tvgId: 'c1', type: 'live' };
+      this.currentFilteredItems = [this.currentPlayingItem];
+      this.playlist = { items: [this.currentPlayingItem] };
+      this.epg = epg;
+      this._skyEpgPrograms = [];
+      this._skyEpgCurrentIndex = -1;
+      this._skyEpgFocusIdx = 0;
+      this._skyEpgChannelId = null;
+      this._skyEpgManualHidden = false;
+      this._lastAndroidSkySig = '';
+      this.dom = {
+        playerContainer: makeEl(),
+        liveSkyEpgOverlay: makeEl(['hidden']),
+        skyEpgDate: makeEl(),
+        skyEpgClock: makeEl(),
+        skyEpgTimeMarkers: makeEl(),
+        skyEpgNowTick: makeEl(['hidden']),
+        skyEpgChNum: makeEl(),
+        skyEpgChName: makeEl(),
+        skyEpgChLogo: makeEl(['hidden']),
+        skyEpgTrack: makeEl(),
+        btnSkyJumpNow: makeEl(['hidden']),
+        skyEpgFocusTime: makeEl(),
+        skyEpgFocusBadge: makeEl(['hidden']),
+        skyEpgFocusDesc: makeEl(),
+        playerToolsMenu: makeEl(['hidden']),
+        seasonsPopup: makeEl(['hidden'])
+      };
+    }
+    escapeHtml(s) { return String(s || ''); }
+    isLiveTvPlaybackActive() { return Boolean(this.currentPlayingItem && this.currentPlayingItem.type === 'live'); }
+    isPlayerFullscreen() { return getFs(); }
+    wakePlayerControls() { onWake(); }
+    navigateChannel(d) { onZap(d); }
+    seekRelative(s) { onSeek(s); }
+    moveSpatialFocus() { return false; }
+    _isTextEntryElement() { return false; }
+    ${extractMethod(appJs, '_getLiveChannelNumber')}
+    ${extractMethod(appJs, 'syncLiveSkyEpgOverlay')}
+    ${extractMethod(appJs, '_renderSkyEpgOverlayState')}
+    ${extractMethod(appJs, 'stepSkyEpgProgram')}
+    ${extractMethod(appJs, 'jumpSkyEpgHours')}
+    ${extractMethod(appJs, 'jumpSkyEpgToNow')}
+    ${extractMethod(appJs, 'toggleLiveSkyEpgOverlay')}
+    ${extractMethod(appJs, 'handleGlobalKeyDown')}
+  })`, {
+    epg,
+    EPGParser,
+    M3UParser: { normalizeLogoUrl: (u) => u || '' },
+    ItemType: { LIVE: 'live', MOVIE: 'movie' },
+    i18n: { get: (k) => k, currentLanguage: 'pt-BR' },
+    makeEl,
+    getFs: () => isFs,
+    onWake: () => { wakeCalls++; },
+    onZap: (d) => { zapCalls.push(d); },
+    onSeek: (s) => { seekCalls.push(s); },
+    window: { androidBridge: { setLiveEpgOverlayData: (j) => { androidPayload = JSON.parse(j); } } },
+    document: { activeElement: null, body: { classList: { contains: () => false } }, querySelector: () => null }
+  });
+
+  const sky = new SkyHarness();
+  sky.syncLiveSkyEpgOverlay({ resetFocus: true, wake: true });
+  assert.equal(sky.dom.playerContainer.classList.contains('is-live-sky-active'), true);
+  assert.equal(sky.dom.liveSkyEpgOverlay.classList.contains('hidden'), false);
+  assert.equal(sky._skyEpgFocusIdx, 1);
+  assert.ok(sky.dom.skyEpgTrack.innerHTML.includes('Pulando a Vassoura'));
+  assert.ok(sky.dom.skyEpgTrack.innerHTML.includes('sky-epg-quality-badge'));
+  assert.ok(sky.dom.skyEpgTrack.innerHTML.includes('HD'));
+  assert.equal(sky.dom.btnSkyJumpNow.classList.contains('hidden'), true);
+  assert.equal(androidPayload?.channelName, 'TV Clube HD');
+  assert.equal(androidPayload?.qualityBadge, 'HD');
+  assert.equal(androidPayload?.programs?.length, 4);
+
+  const mkTarget = () => ({ tagName: 'DIV', closest: () => null });
+  sky.handleGlobalKeyDown({ key: 'ArrowRight', target: mkTarget(), preventDefault: () => {} });
+  assert.equal(sky._skyEpgFocusIdx, 2);
+  assert.equal(seekCalls.length, 0);
+  assert.equal(sky.dom.btnSkyJumpNow.classList.contains('hidden'), false);
+
+  sky.handleGlobalKeyDown({ key: 'ArrowUp', target: mkTarget(), preventDefault: () => {} });
+  assert.deepEqual(zapCalls, [-1]);
+
+  sky.jumpSkyEpgHours(-12);
+  assert.equal(sky._skyEpgFocusIdx, 0);
+  sky.jumpSkyEpgHours(12);
+  assert.equal(sky._skyEpgFocusIdx, 1);
+  sky.jumpSkyEpgHours(12);
+  assert.equal(sky._skyEpgFocusIdx, 3);
+  sky.jumpSkyEpgToNow();
+  assert.equal(sky._skyEpgFocusIdx, 1);
+
+  sky.toggleLiveSkyEpgOverlay();
+  assert.equal(sky.dom.liveSkyEpgOverlay.classList.contains('hidden'), true);
+  sky.toggleLiveSkyEpgOverlay();
+  assert.equal(sky.dom.liveSkyEpgOverlay.classList.contains('hidden'), false);
+
+  // VOD fullscreen continua buscando ±10s sem acionar SKY
+  sky.currentPlayingItem = { id: 'mv_1', name: 'Filme', type: 'movie' };
+  sky.syncLiveSkyEpgOverlay();
+  assert.equal(sky.dom.playerContainer.classList.contains('is-live-sky-active'), false);
+  assert.equal(sky.dom.liveSkyEpgOverlay.classList.contains('hidden'), true);
+  const vodTarget = { tagName: 'DIV', closest: (s) => (s.includes('#player-center-hit') ? {} : null) };
+  sky.handleGlobalKeyDown({ key: 'ArrowRight', target: vodTarget, preventDefault: () => {} });
+  assert.deepEqual(seekCalls, [10]);
+  assert.ok(wakeCalls > 0);
+
+  // 3. Verificação estática dos arquivos Android nativos
+  const skyKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/SkyLiveEpgOverlay.kt'), 'utf8');
+  const vpmKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
+  const bridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
+  const tvKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/TvFocusHelper.kt'), 'utf8');
+  const actKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
+  const actXml = readFileSync(resolve(rootDir, 'src/android/app/src/main/res/layout/activity_main.xml'), 'utf8');
+
+  assert.match(actXml, /android:id="@\+id\/live_sky_epg_overlay"/);
+  assert.match(skyKt, /class SkyLiveEpgOverlay/);
+  assert.match(skyKt, /#D91E3E/);
+  assert.match(bridgeKt, /fun setLiveEpgOverlayData\(/);
+  assert.match(vpmKt, /playerView\.useController\s*=\s*false/);
+  assert.match(vpmKt, /topHud\.visibility\s*=\s*View\.GONE/);
+  assert.match(vpmKt, /skyLiveEpgOverlay:\s*SkyLiveEpgOverlay\?\s*=\s*null/);
+  assert.match(tvKt, /KEYCODE_DPAD_LEFT/);
+  assert.match(tvKt, /stepLiveEpgProgram\(-1\)/);
+  assert.match(tvKt, /stepLiveEpgProgram\(1\)/);
+  assert.match(tvKt, /jumpLiveEpgHours\(-12\)/);
+  assert.match(tvKt, /jumpLiveEpgHours\(12\)/);
+  assert.match(actKt, /R\.id\.live_sky_epg_overlay/);
+
+  // 4. Sincronia SHA-256 byte-a-byte entre src/web e assets Android
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+  for (const rel of ['index.html', 'css/style.css', 'js/epg-parser.js', 'js/localization.js', 'js/player.js', 'js/app.js']) {
+    const webHash = sha(readFileSync(resolve(rootDir, 'src/web', rel)));
+    const andHash = sha(readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)));
+    assert.equal(andHash, webHash, `SHA-256 divergente em ${rel}`);
+  }
 });
 
 console.log(`\n========================================`);
