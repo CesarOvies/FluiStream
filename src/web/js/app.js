@@ -1416,7 +1416,7 @@ class FluiStreamApp {
         const list = this.dom.playerEpgExtendedList;
         if (!list.classList.contains('is-channel-timeline')) return;
         if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-        const descEl = e.target.closest?.('.epg-ext-desc');
+        const descEl = e.target.closest?.('.epg-ext-desc, .epg-ext-body');
         if (descEl && descEl.scrollHeight > descEl.clientHeight + 2) {
           const atTop = descEl.scrollTop <= 0 && e.deltaY < 0;
           const atBottom = descEl.scrollTop + descEl.clientHeight >= descEl.scrollHeight - 1 && e.deltaY > 0;
@@ -8200,8 +8200,10 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       if (displayList.length === 0) {
         this.dom.currentProgramTitle?.classList.remove('hidden');
       } else {
-        const firstIsCurrent = Boolean(prog && (displayList[0].title === prog.title || (nowMs >= displayList[0].start.getTime() && nowMs < displayList[0].stop.getTime())));
-        this.dom.currentProgramTitle?.classList.toggle('hidden', firstIsCurrent);
+        const hasCurrentInTimeline = Boolean(prog && displayList.some(p =>
+          p.title === prog.title || (nowMs >= p.start.getTime() && nowMs < p.stop.getTime())
+        ));
+        this.dom.currentProgramTitle?.classList.toggle('hidden', hasCurrentInTimeline);
       }
       if (sig === this._lastExtendedEpgSig) {
         this.syncLiveSkyEpgOverlay?.({ resetFocus: false, wake: false });
