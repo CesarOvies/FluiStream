@@ -280,7 +280,7 @@ export class EPGParser {
     // 2. Parsing de Programas (<programme start="..." stop="..." channel="...">)
     const isLargeXml = xmlString.length > 4_000_000;
     const nowMs = isLargeXml ? Date.now() : 0;
-    const minWindowMs = nowMs - (6 * 3600 * 1000);
+    const minWindowMs = nowMs - (14 * 3600 * 1000);
     const maxWindowMs = nowMs + (36 * 3600 * 1000);
     const prRegex = /<programme\s+([^>]*?)>([\s\S]*?)<\/programme>/gi;
     let prMatch;
@@ -391,6 +391,15 @@ export class EPGParser {
   }
 
   /**
+   * Extrai selo de qualidade (4K, UHD, FHD, HD, SD) do nome do canal
+   */
+  static extractQualityBadge(channelName = '') {
+    if (!channelName || typeof channelName !== 'string') return '';
+    const match = channelName.match(/[\[(]?\b(4K|UHD|FHD|HD|SD)\b[\])]?/i);
+    return match ? match[1].toUpperCase() : '';
+  }
+
+  /**
    * Obtém o ícone (<icon src="...">) do canal a partir do XMLTV por tvg-id ou nome
    */
   getChannelIcon(tvgId, channelName = '') {
@@ -470,36 +479,58 @@ export class EPGParser {
   }
 
   /**
-   * Obtém o ícone (<icon src="...">) do canal a partir do XMLTV por tvg-id ou nome
+   * Obtém linha do tempo do canal em janela [-pastHours, +futureHours] ao redor de `now`
    */
-  getChannelIcon(tvgId, channelName = '') {
-    if (tvgId && this.channels.has(tvgId)) {
-      const icon = this.channels.get(tvgId)?.icon;
-      if (icon) return icon;
-    }
+  getChannelTimeline(tvgId, channelName = '', now = new Date(), options = {}) {
+    const progs = this.getChannelPrograms(tvgId, channelName);
+    if (!progs || progs.length === 0) return { programs: [], currentIndex: -1 };
 
-    if (tvgId) {
-      const cleanTvg = EPGParser.normalizeKey(tvgId);
-      const id = this.nameIndex.get(cleanTvg);
-      const icon = id ? this.channels.get(id)?.icon : '';
-      if (icon) return icon;
-    }
+    const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+    const pastHours = Number.isFinite(Number(options.pastHours)) ? Number(options.pastHours) : 12;
+    const futureHours = Number.isFinite(Number(options.futureHours)) ? Number(options.futureHours) : 36;
+    const minMs = nowMs - pastHours * 3600000;
+    const maxMs = nowMs + futureHours * 3600000;
 
-    if (channelName) {
-      const cleanName = EPGParser.normalizeKey(channelName);
-      const id = this.nameIndex.get(cleanName);
-      if (id && this.channels.get(id)?.icon) {
-        return this.channels.get(id).icon;
-      }
+    const filtered = progs.filter(p => p.stop.getTime() >= minMs && p.start.getTime() <= maxMs);
+    const source = filtered.length > 0 ? filtered : progs;
 
-      const strippedClean = EPGParser.normalizeKey(EPGParser.stripQuality(channelName));
-      const strippedId = strippedClean ? this.nameIndex.get(strippedClean) : null;
-      if (strippedId && this.channels.get(strippedId)?.icon) {
-        return this.channels.get(strippedId).icon;
-      }
-    }
+    let liveIdx = -1;
+    let firstFutureIdx = -1;
+    const programs = source.map((p, index) => {
+      const startMs = p.start.getTime();
+      const stopMs = p.stop.getTime();
+      const totalDuration = Math.max(0, stopMs - startMs);
+      const isNow = nowMs >= startMs && nowMs < stopMs;
+      const isPast = stopMs <= nowMs;
+      const isFuture = startMs > nowMs;
+      if (isNow && liveIdx === -1) liveIdx = index;
+      if (isFuture && firstFutureIdx === -1) firstFutureIdx = index;
 
-    return '';
+      const progress = isNow
+        ? (totalDuration > 0 ? Math.min(100, Math.max(0, Math.round(((nowMs - startMs) / totalDuration) * 100))) : 0)
+        : (isPast ? 100 : 0);
+      const remainingMinutes = isNow ? Math.max(0, Math.round((stopMs - nowMs) / 60000)) : 0;
+
+      return {
+        ...p,
+        index,
+        startMs,
+        stopMs,
+        formattedStart: this.formatTime(p.start),
+        formattedStop: this.formatTime(p.stop),
+        durationMinutes: Math.max(1, Math.round(totalDuration / 60000)),
+        isNow,
+        isPast,
+        isFuture,
+        progress,
+        remainingMinutes
+      };
+    });
+
+    const currentIndex = liveIdx !== -1
+      ? liveIdx
+      : (firstFutureIdx !== -1 ? firstFutureIdx : Math.max(0, programs.length - 1));
+    return { programs, currentIndex };
   }
 
   /**
@@ -531,5 +562,23 @@ export class EPGParser {
     const h = String(date.getHours()).padStart(2, '0');
     const m = String(date.getMinutes()).padStart(2, '0');
     return `${h}:${m}`;
+  }
+
+  /**
+   * Formata data curta estilo guia de TV (ex: "Qua 20/3")
+   */
+  formatShortDate(date, lang = 'pt-BR') {
+    if (!date) return '';
+    const d = date instanceof Date ? date : new Date(date);
+    if (isNaN(d.getTime())) return '';
+    let weekday = '';
+    try {
+      weekday = new Intl.DateTimeFormat(lang, { weekday: 'short' }).format(d).replace(/\.+$/, '');
+      if (weekday) weekday = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+    } catch {
+      const days = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+      weekday = days[d.getDay()] || '';
+    }
+    return `${weekday} ${d.getDate()}/${d.getMonth() + 1}`.trim();
   }
 }

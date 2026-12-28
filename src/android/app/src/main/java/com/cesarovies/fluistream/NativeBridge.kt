@@ -81,6 +81,14 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun setLiveEpgOverlayData(payloadJson: String?) {
+        val safeJson = payloadJson?.trim().orEmpty()
+        activity.runOnUiThread {
+            activity.videoPlayerManager.setLiveEpgOverlayData(safeJson)
+        }
+    }
+
+    @JavascriptInterface
     fun updatePlayerLayout(x: Int, y: Int, width: Int, height: Int, visible: Boolean) {
         activity.runOnUiThread {
             activity.videoPlayerManager.updateLayout(x, y, width, height, visible)

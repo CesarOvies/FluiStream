@@ -306,6 +306,59 @@
               <video id="main-video" playsinline webkit-playsinline controlslist="nofullscreen"></video>
         <canvas id="main-video-upscale-canvas" class="video-upscale-canvas hidden" aria-hidden="true"></canvas>
         <div id="player-boost-osd" class="player-boost-osd hidden" aria-live="polite"></div>
+              <section id="live-sky-epg-overlay" class="live-sky-epg-overlay hidden" aria-label="Guia de Programação ao Vivo">
+                <div class="sky-epg-ruler-row">
+                  <div class="sky-epg-date-cell">
+                    <span id="sky-epg-date" class="sky-epg-date">--</span>
+                  </div>
+                  <div class="sky-epg-time-slots" id="sky-epg-time-slots">
+                    <div class="sky-epg-time-markers" id="sky-epg-time-markers"></div>
+                    <span class="sky-epg-now-tick hidden" id="sky-epg-now-tick" aria-hidden="true"></span>
+                  </div>
+                  <div class="sky-epg-ruler-actions">
+                    <span id="sky-epg-clock" class="sky-epg-clock">--:--</span>
+                    <button type="button" class="sky-epg-icon-btn" id="btn-sky-epg-tools" data-i18n-title="playerToolsMenu" title="Opções" aria-label="Opções">⚙</button>
+                    <button type="button" class="sky-epg-icon-btn" id="btn-sky-epg-exit-fs" data-i18n-title="playerFullscreen" title="Sair da Tela Cheia" aria-label="Sair da Tela Cheia">✕</button>
+                  </div>
+                </div>
+
+                <div class="sky-epg-main-row">
+                  <div class="sky-epg-channel-cell">
+                    <div class="sky-epg-channel-meta">
+                      <span id="sky-epg-ch-num" class="sky-epg-ch-num"></span>
+                      <img id="sky-epg-ch-logo" class="sky-epg-ch-logo hidden" src="assets/logo.svg" alt="" />
+                      <span id="sky-epg-ch-name" class="sky-epg-ch-name"></span>
+                    </div>
+                    <div class="sky-epg-zap-btns">
+                      <button type="button" class="sky-epg-zap-btn" id="btn-sky-ch-prev" aria-label="Canal anterior">▲</button>
+                      <button type="button" class="sky-epg-zap-btn" id="btn-sky-ch-next" aria-label="Próximo canal">▼</button>
+                    </div>
+                  </div>
+                  <div class="sky-epg-track" id="sky-epg-track" role="listbox" aria-label="Programação do canal"></div>
+                </div>
+
+                <div class="sky-epg-footer-row">
+                  <div class="sky-epg-shortcuts">
+                    <button type="button" class="sky-epg-jump-btn" id="btn-sky-jump-back">
+                      <span class="sky-dot sky-dot--red" aria-hidden="true"></span>
+                      <span data-i18n="epgJumpMinus12h">-12h</span>
+                    </button>
+                    <button type="button" class="sky-epg-jump-btn" id="btn-sky-jump-fwd">
+                      <span class="sky-dot sky-dot--green" aria-hidden="true"></span>
+                      <span data-i18n="epgJumpPlus12h">+12h</span>
+                    </button>
+                    <button type="button" class="sky-epg-jump-btn sky-epg-now-btn hidden" id="btn-sky-jump-now">
+                      <span class="sky-dot sky-dot--amber" aria-hidden="true"></span>
+                      <span data-i18n="epgBackToNow">Agora</span>
+                    </button>
+                  </div>
+                  <div class="sky-epg-synopsis-wrap" id="sky-epg-synopsis-wrap">
+                    <span id="sky-epg-focus-time" class="sky-epg-focus-time"></span>
+                    <span id="sky-epg-focus-badge" class="sky-epg-focus-cat hidden"></span>
+                    <span id="sky-epg-focus-desc" class="sky-epg-focus-desc"></span>
+                  </div>
+                </div>
+              </section>
               <button type="button" class="btn-player-tools" id="btn-player-tools" aria-expanded="false" data-i18n-title="playerToolsMenu" title="Ferramentas do Player">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 <span data-i18n="playerToolsBtn">Opções</span>
@@ -411,6 +464,10 @@
                 <span id="player-current-prog-time" class="epg-time-badge hidden"></span>
               </div>
               <div class="player-epg-mode-tabs">
+                <div class="epg-timeline-nav-btns hidden" id="epg-timeline-nav-btns">
+                  <button type="button" class="btn-secondary epg-timeline-nav-btn" id="btn-epg-timeline-prev" data-i18n-title="epgPrevProgram" title="Programa anterior" aria-label="Programa anterior">‹</button>
+                  <button type="button" class="btn-secondary epg-timeline-nav-btn" id="btn-epg-timeline-next" data-i18n-title="epgNextProgram" title="Próximo programa" aria-label="Próximo programa">›</button>
+                </div>
                 <button type="button" class="btn-secondary player-epg-tab-btn" id="btn-epg-mode-channel" data-epg-browse-mode="channel" data-i18n="epgChannelSchedule">Programação do Canal</button>
                 <button type="button" class="btn-secondary player-epg-tab-btn active" id="btn-epg-mode-all" data-epg-browse-mode="all" data-i18n="epgAllChannels">Todos os Canais</button>
               </div>

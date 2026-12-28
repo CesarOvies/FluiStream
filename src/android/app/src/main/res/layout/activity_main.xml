@@ -102,6 +102,15 @@
                 android:textSize="15sp" />
         </LinearLayout>
 
+        <!-- Native SKY-style Live TV EPG Overlay -->
+        <LinearLayout
+            android:id="@+id/live_sky_epg_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
         <!-- Error Banner inside Player Overlay -->
         <TextView
             android:id="@+id/player_error_text"

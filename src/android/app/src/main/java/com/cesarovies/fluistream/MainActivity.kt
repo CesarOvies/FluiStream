@@ -137,7 +137,28 @@ class MainActivity : AppCompatActivity() {
         val aspectButton = findViewById<Button>(R.id.btn_player_aspect)
         val boostButton = findViewById<Button>(R.id.btn_player_boost)
         val closeButton = findViewById<Button>(R.id.btn_player_close)
+        val liveSkyEpgContainer = findViewById<LinearLayout>(R.id.live_sky_epg_overlay)
         applyTopHudWindowInsets(topHud)
+
+        val skyLiveEpgOverlay = SkyLiveEpgOverlay(
+            context = this,
+            container = liveSkyEpgContainer,
+            onChannelStep = { delta ->
+                webView.evaluateJavascript(
+                    "window.fluiStreamApp?.handleNativeChannelStep($delta);",
+                    null
+                )
+            },
+            onExitFullscreen = {
+                videoPlayerManager.setFullscreen(false)
+            },
+            onCycleBoost = {
+                videoPlayerManager.cycleImageBoost()
+            },
+            onCycleAspect = {
+                videoPlayerManager.cycleAspectRatio()
+            }
+        )
 
         videoPlayerManager = VideoPlayerManager(
             context = this,
@@ -175,7 +196,8 @@ class MainActivity : AppCompatActivity() {
                     "window.fluiStreamApp?.handleNativeImageBoost('$mode');",
                     null
                 )
-            }
+            },
+            skyLiveEpgOverlay = skyLiveEpgOverlay
         )
 
         tvFocusHelper = TvFocusHelper(
