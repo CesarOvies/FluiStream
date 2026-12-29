@@ -28,6 +28,7 @@ jobs:
       should_release: ${{ steps.changes.outputs.should_release }}
       tag: ${{ steps.ver.outputs.tag }}
       version: ${{ steps.ver.outputs.version }}
+      min_host_version: ${{ steps.ver.outputs.min_host_version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,6 +115,17 @@ jobs:
           echo "Resolved release tag=$TAG version=$VERSION"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          LAST_HOST_SHA=$(git log -n 1 --format=%H -- src/desktop/ build-all.ps1 build-macos.sh || true)
+          MIN_HOST_VERSION="$VERSION"
+          if [ -n "$LAST_HOST_SHA" ]; then
+            FIRST_HOST_TAG=$(git tag --contains "$LAST_HOST_SHA" --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n1 || true)
+            if [ -n "$FIRST_HOST_TAG" ]; then
+              MIN_HOST_VERSION="${FIRST_HOST_TAG#v}"
+            fi
+          fi
+          echo "Resolved min_host_version=$MIN_HOST_VERSION (last host commit: ${LAST_HOST_SHA:-none})"
+          echo "min_host_version=$MIN_HOST_VERSION" >> "$GITHUB_OUTPUT"
 
   build-android:
     name: Build Android APK
@@ -312,7 +324,7 @@ jobs:
       - name: Compile Multi-OS Portables via build-all.ps1
         shell: pwsh
         run: |
-          ./build-all.ps1 -Version "${{ needs.resolve-version.outputs.version }}"
+          ./build-all.ps1 -Version "${{ needs.resolve-version.outputs.version }}" -MinHostVersion "${{ needs.resolve-version.outputs.min_host_version }}"
 
       - name: Download Android APK Artifact
         uses: actions/download-artifact@v4

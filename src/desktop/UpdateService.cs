@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,6 +32,118 @@ public static class UpdateService
 
     private static readonly ConcurrentDictionary<string, string> VerifiedFileHashes =
         new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly ConcurrentDictionary<string, bool> WebPatchUrls =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public static string GetHostVersion()
+    {
+        return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
+    }
+
+    public static string GetWebOverrideDirectory()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string root = !string.IsNullOrEmpty(localAppData)
+            ? localAppData
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
+        return Path.Combine(root, "FluiStream", "web-override");
+    }
+
+    public static string? ReadWebVersionFromFolder(string? webDir)
+    {
+        if (string.IsNullOrEmpty(webDir)) return null;
+        try
+        {
+            string versionFile = Path.Combine(webDir, "js", "version.js");
+            if (!File.Exists(versionFile)) return null;
+            string content = File.ReadAllText(versionFile, Encoding.UTF8);
+            var match = Regex.Match(content, @"export\s+const\s+APP_VERSION\s*=\s*['""]([^'""]+)['""]");
+            if (!match.Success) return null;
+            string candidate = match.Groups[1].Value.Trim().TrimStart('v', 'V');
+            return TryParseCleanVersion(candidate, out _) ? candidate : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string GetEffectiveWebFolder(string? fallbackBundledWebDir = null)
+    {
+        string baseDir = AppContext.BaseDirectory;
+        string bundledWebDir;
+        if (!string.IsNullOrEmpty(fallbackBundledWebDir) && Directory.Exists(fallbackBundledWebDir))
+        {
+            bundledWebDir = fallbackBundledWebDir;
+        }
+        else
+        {
+            string[] candidates =
+            [
+                Path.Combine(baseDir, "web"),
+                Path.GetFullPath(Path.Combine(baseDir, "..", "Resources", "web")),
+                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "web")),
+                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "web"))
+            ];
+            bundledWebDir = Array.Find(candidates, Directory.Exists) ?? candidates[0];
+        }
+
+        string overrideDir = GetWebOverrideDirectory();
+        if (Directory.Exists(overrideDir))
+        {
+            string? overrideVer = ReadWebVersionFromFolder(overrideDir);
+            bool hasIndex = File.Exists(Path.Combine(overrideDir, "index.html"));
+            string hostVer = GetHostVersion();
+            string? bundledVer = ReadWebVersionFromFolder(bundledWebDir);
+
+            bool isValidAndNewer = hasIndex
+                && !string.IsNullOrEmpty(overrideVer)
+                && IsNewerVersion(overrideVer, hostVer)
+                && (bundledVer is null || IsNewerVersion(overrideVer, bundledVer));
+
+            if (isValidAndNewer)
+            {
+                return overrideDir;
+            }
+
+            try
+            {
+                Directory.Delete(overrideDir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort cleanup of obsolete web override
+            }
+        }
+
+        return bundledWebDir;
+    }
+
+    public static string GetEffectiveAppVersion()
+    {
+        string hostVer = GetHostVersion();
+        string? webVer = ReadWebVersionFromFolder(GetEffectiveWebFolder());
+        if (!string.IsNullOrEmpty(webVer) && IsNewerVersion(webVer, hostVer))
+        {
+            return webVer;
+        }
+        return hostVer;
+    }
+
+    public static bool CanUseWebPatch(string? minHostVersion, string? currentHostVersion)
+    {
+        return TryParseCleanVersion(minHostVersion, out _)
+            && TryParseCleanVersion(currentHostVersion, out _)
+            && !IsNewerVersion(minHostVersion, currentHostVersion);
+    }
+
+    public static bool IsWebPatchUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        return WebPatchUrls.ContainsKey(url)
+            || url.Split('?')[0].EndsWith("-web-patch.zip", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static string GetCurrentRuntimeIdentifier()
     {
@@ -80,7 +193,7 @@ public static class UpdateService
 
             string? tagName = root.GetProperty("tag_name").GetString();
             string? body = root.TryGetProperty("body", out var b) ? b.GetString() : null;
-            string currentVer = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
+            string currentVer = GetEffectiveAppVersion();
 
             if (IsNewerVersion(tagName, currentVer))
             {
@@ -92,6 +205,9 @@ public static class UpdateService
                 string? tarDownloadUrl = null;
                 string? tarAssetName = null;
                 string? sha256SumsUrl = null;
+                string? webPatchUrl = null;
+                string? webPatchAssetName = null;
+                string? webManifestUrl = null;
 
                 if (root.TryGetProperty("assets", out var assets) && assets.GetArrayLength() > 0)
                 {
@@ -104,6 +220,15 @@ public static class UpdateService
                         if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                         {
                             sha256SumsUrl = browserUrl;
+                        }
+                        else if (name.Equals("web-manifest.json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            webManifestUrl = browserUrl;
+                        }
+                        else if (name.EndsWith("-web-patch.zip", StringComparison.OrdinalIgnoreCase))
+                        {
+                            webPatchUrl = browserUrl;
+                            webPatchAssetName = name;
                         }
                         else if (OperatingSystem.IsMacOS() && name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
                         {
@@ -128,6 +253,35 @@ public static class UpdateService
                                 tarAssetName = name;
                             }
                         }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(webPatchUrl) &&
+                    !string.IsNullOrEmpty(webPatchAssetName) &&
+                    !string.IsNullOrEmpty(webManifestUrl) &&
+                    !string.IsNullOrEmpty(sha256SumsUrl))
+                {
+                    try
+                    {
+                        using var manifestResponse = await LazyClient.Value.GetAsync(webManifestUrl, ct);
+                        if (manifestResponse.IsSuccessStatusCode)
+                        {
+                            await using var manifestStream = await manifestResponse.Content.ReadAsStreamAsync(ct);
+                            using var manifestDoc = await JsonDocument.ParseAsync(manifestStream, cancellationToken: ct);
+                            string? minHostVersion = manifestDoc.RootElement.TryGetProperty("minHostVersion", out var mh)
+                                ? mh.GetString()
+                                : null;
+                            if (CanUseWebPatch(minHostVersion, GetHostVersion()))
+                            {
+                                WebPatchUrls[webPatchUrl] = true;
+                                PendingChecksums[webPatchUrl] = (sha256SumsUrl, webPatchAssetName);
+                                return (true, tagName, webPatchUrl, body);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Fallback to full binary update when web manifest check fails
                     }
                 }
 
@@ -291,6 +445,85 @@ public static class UpdateService
         {
             // Best-effort cleanup of previous atomic update backup
         }
+    }
+
+    public static string ApplyWebPatch(string zipFilePath, string? expectedSha256 = null)
+    {
+        string fullArchivePath = Path.GetFullPath(zipFilePath);
+        string? hashToVerify = !string.IsNullOrWhiteSpace(expectedSha256)
+            ? expectedSha256.Trim()
+            : (VerifiedFileHashes.TryGetValue(fullArchivePath, out var recordedHash) ? recordedHash : null);
+
+        if (!string.IsNullOrEmpty(hashToVerify))
+        {
+            string actual = ComputeFileSha256(fullArchivePath);
+            if (!string.Equals(actual, hashToVerify, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(
+                    $"{LocalizationService.Get("UpdateHashMismatch")} (Expected: {hashToVerify.ToLowerInvariant()}, Actual: {actual})");
+            }
+        }
+
+        string overrideDir = GetWebOverrideDirectory();
+        string parentDir = Path.GetDirectoryName(overrideDir)!;
+        Directory.CreateDirectory(parentDir);
+
+        string stagingDir = overrideDir + ".staging_" + Guid.NewGuid().ToString("N");
+        string backupDir = overrideDir + ".bak_" + Guid.NewGuid().ToString("N");
+        bool movedExisting = false;
+
+        try
+        {
+            Directory.CreateDirectory(stagingDir);
+            ZipFile.ExtractToDirectory(fullArchivePath, stagingDir, overwriteFiles: true);
+
+            string payloadDir;
+            if (File.Exists(Path.Combine(stagingDir, "index.html")))
+            {
+                payloadDir = stagingDir;
+            }
+            else if (File.Exists(Path.Combine(stagingDir, "web", "index.html")))
+            {
+                payloadDir = Path.Combine(stagingDir, "web");
+            }
+            else
+            {
+                throw new InvalidDataException(LocalizationService.Get("UpdateWebPatchInvalid"));
+            }
+
+            if (!File.Exists(Path.Combine(payloadDir, "index.html")) ||
+                !File.Exists(Path.Combine(payloadDir, "js", "version.js")) ||
+                ReadWebVersionFromFolder(payloadDir) is null)
+            {
+                throw new InvalidDataException(LocalizationService.Get("UpdateWebPatchInvalid"));
+            }
+
+            if (Directory.Exists(overrideDir))
+            {
+                Directory.Move(overrideDir, backupDir);
+                movedExisting = true;
+            }
+
+            try
+            {
+                Directory.Move(payloadDir, overrideDir);
+            }
+            catch
+            {
+                if (movedExisting && Directory.Exists(backupDir) && !Directory.Exists(overrideDir))
+                {
+                    try { Directory.Move(backupDir, overrideDir); } catch { }
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            try { if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true); } catch { }
+            try { if (Directory.Exists(stagingDir)) Directory.Delete(stagingDir, recursive: true); } catch { }
+        }
+
+        return overrideDir;
     }
 
     public static void ApplyUpdateAndRestart(string zipFilePath, string? expectedSha256 = null)
