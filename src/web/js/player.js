@@ -711,6 +711,7 @@ export class VideoPlayerController {
     this.currentSubtitleTrack = -1;
     this.isStopped = true;
     this._overlayHiddenByUi = false;
+    this._nativeVlcActive = false;
     this._inNativeFullscreen = false;
     this._resumeAfterFullscreen = false;
     this._fullscreenResumeTimer = null;
@@ -1341,6 +1342,7 @@ export class VideoPlayerController {
       this._clearVideoSource(true);
 
       // Delegar ao LibVLC em C# (inclui URLs fallback caso .m3u8 dê 404)
+      this._nativeVlcActive = true;
       this.notifyNativeVlc('PLAY', {
         url: streamUrl,
         fallbackUrls: candidates.slice(1),
@@ -1368,8 +1370,9 @@ export class VideoPlayerController {
       this._applyVideoElementBoost(this.video, this.imageBoost);
       this._syncWebGlUpscaler(true);
     }
-    if (isDesktopApp) {
-      // Se estiver no Desktop mas escolheu HLS, desativa overlay do VLC e exibe vídeo HTML5
+    if (isDesktopApp && this._nativeVlcActive) {
+      // Se estiver no Desktop e o VLC estava ativo, desativa overlay do VLC e exibe vídeo HTML5
+      this._nativeVlcActive = false;
       this.notifyNativeVlc('STOP');
     }
 
@@ -2273,6 +2276,7 @@ export class VideoPlayerController {
     if (isAndroidApp) {
       window.androidBridge?.stopStream?.();
     }
+    this._nativeVlcActive = false;
     this.notifyNativeVlc('STOP');
     this.notifyState('idle');
   }

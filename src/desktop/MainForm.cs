@@ -316,7 +316,10 @@ public partial class MainForm : Form
             {
                 BeginInvoke(() =>
                 {
-                    ApplyFormFullscreenBounds(_webView.CoreWebView2.ContainsFullScreenElement);
+                    if (!_isVlcActive)
+                    {
+                        SetHtmlFullscreen(_webView.CoreWebView2.ContainsFullScreenElement);
+                    }
                 });
             };
 
@@ -1202,6 +1205,7 @@ public partial class MainForm : Form
     private void StopVlcStream()
     {
         if (_vlcPlayer == null || _videoView == null) return;
+        bool wasVlcActive = _isVlcActive;
         CancelVlcReconnectTimer();
         _vlcPlaybackGeneration++;
         _vlcReconnectAttempts = 0;
@@ -1209,21 +1213,27 @@ public partial class MainForm : Form
         _isVlcActive = false;
         try
         {
-            if (_isFullScreen)
+            if (wasVlcActive && _isFullScreen)
             {
                 SetVlcFullscreen(false);
             }
-            if (_isPipMode)
+            if (wasVlcActive && _isPipMode)
             {
                 SetMiniPlayerPip(false);
             }
-            _vlcPlayer.Stop();
+            if (wasVlcActive || _vlcPlayer.IsPlaying)
+            {
+                _vlcPlayer.Stop();
+            }
             _videoView.Visible = false;
-            _fullscreenTimer?.Stop();
-            _vlcFullscreenHudVisible = false;
-            UpdateCenterPlayOverlay(false);
-            if (_btnVlcTools != null) _btnVlcTools.Visible = false;
-            if (_pnlVlcToolsMenu != null) _pnlVlcToolsMenu.Visible = false;
+            if (wasVlcActive)
+            {
+                _fullscreenTimer?.Stop();
+                _vlcFullscreenHudVisible = false;
+                UpdateCenterPlayOverlay(false);
+                if (_btnVlcTools != null) _btnVlcTools.Visible = false;
+                if (_pnlVlcToolsMenu != null) _pnlVlcToolsMenu.Visible = false;
+            }
         }
         catch
         {

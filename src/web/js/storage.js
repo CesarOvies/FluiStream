@@ -354,7 +354,7 @@ export class StorageService {
   // --- EPG CACHE (POR PERFIL) ---
   async saveEpg(rawXml, profileId = null) {
     await this.initPromise;
-    if (!rawXml) return;
+    if (rawXml === null || rawXml === undefined) return;
     if (
       typeof rawXml === 'string' &&
       rawXml.length > 8_000_000 &&
@@ -369,14 +369,18 @@ export class StorageService {
       return new Promise((resolve) => {
         const tx = this.db.transaction([STORE_EPG], 'readwrite');
         const store = tx.objectStore(STORE_EPG);
-        store.put({ id: targetKey, xml: rawXml, updatedAt: Date.now() });
+        if (rawXml === '') {
+          store.delete(targetKey);
+        } else {
+          store.put({ id: targetKey, xml: rawXml, updatedAt: Date.now() });
+        }
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
       });
     }
   }
 
-  async loadEpg(profileId = null) {
+  async loadEpgRecord(profileId = null) {
     await this.initPromise;
     const targetKey = profileId ? `epg_${profileId}` : (this.getActiveProfileId() ? `epg_${this.getActiveProfileId()}` : 'active_xml');
 
@@ -387,10 +391,10 @@ export class StorageService {
         const req = store.get(targetKey);
         req.onsuccess = () => {
           if (req.result && req.result.xml) {
-            resolve(req.result.xml);
+            resolve({ xml: req.result.xml, updatedAt: Number(req.result.updatedAt) || 0 });
           } else if (targetKey !== 'active_xml') {
             const fb = store.get('active_xml');
-            fb.onsuccess = () => resolve(fb.result ? fb.result.xml : null);
+            fb.onsuccess = () => resolve(fb.result && fb.result.xml ? { xml: fb.result.xml, updatedAt: Number(fb.result.updatedAt) || 0 } : null);
             fb.onerror = () => resolve(null);
           } else {
             resolve(null);
@@ -400,6 +404,11 @@ export class StorageService {
       });
     }
     return null;
+  }
+
+  async loadEpg(profileId = null) {
+    const rec = await this.loadEpgRecord(profileId);
+    return rec ? rec.xml : null;
   }
 
   // --- FAVORITOS (LocalStorage) ---

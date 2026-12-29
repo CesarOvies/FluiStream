@@ -557,6 +557,23 @@ export class EPGParser {
     return upcoming;
   }
 
+  /**
+   * Verifica se há algum programa ativo ou futuro considerando o timeshift configurado
+   */
+  hasActiveOrUpcomingPrograms(now = new Date()) {
+    const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+    if (!Number.isFinite(nowMs)) return false;
+    const shiftMs = (this.timeshiftHours || 0) * 3600000;
+    for (const progs of this.programmes.values()) {
+      for (let i = progs.length - 1; i >= 0; i--) {
+        if ((progs[i].stop.getTime() + shiftMs) > nowMs) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   formatTime(date) {
     if (!date) return '';
     const h = String(date.getHours()).padStart(2, '0');
