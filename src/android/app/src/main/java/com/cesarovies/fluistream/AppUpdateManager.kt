@@ -257,7 +257,7 @@ class AppUpdateManager(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F172A"))
+                setColor(Color.parseColor("#111727"))
                 cornerRadius = dp(12).toFloat()
                 setStroke(dp(1), Color.parseColor("#1E293B"))
             }
@@ -296,7 +296,7 @@ class AppUpdateManager(
             maxHeight = dp(140)
             movementMethod = ScrollingMovementMethod()
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#06101E"))
+                setColor(Color.parseColor("#0B0F1A"))
                 cornerRadius = dp(8).toFloat()
                 setStroke(dp(1), Color.parseColor("#1E293B"))
             }
@@ -317,7 +317,7 @@ class AppUpdateManager(
             progress = 0
             visibility = View.GONE
             progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
             progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -346,7 +346,7 @@ class AppUpdateManager(
             label = activity.getString(R.string.update_btn_now),
             bgColor = "#10B981",
             borderColor = "#10B981",
-            textColor = "#06101E",
+            textColor = "#0B0F1A",
             dp = dp
         )
 
@@ -467,7 +467,7 @@ class AppUpdateManager(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F172A"))
+                setColor(Color.parseColor("#111727"))
                 cornerRadius = dp(12).toFloat()
                 setStroke(dp(1), Color.parseColor("#1E293B"))
             }
@@ -504,7 +504,7 @@ class AppUpdateManager(
             label = activity.getString(R.string.update_btn_authorize),
             bgColor = "#10B981",
             borderColor = "#10B981",
-            textColor = "#06101E",
+            textColor = "#0B0F1A",
             dp = dp
         )
 
@@ -557,7 +557,7 @@ class AppUpdateManager(
         val focusedBg = GradientDrawable().apply {
             setColor(Color.parseColor(bgColor))
             cornerRadius = dp(8).toFloat()
-            setStroke(dp(2), Color.parseColor("#F59E0B"))
+            setStroke(dp(2), Color.parseColor("#38BDF8"))
         }
         val stateBg = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focusedBg)

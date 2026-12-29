@@ -59,6 +59,8 @@ class FluiStreamApp {
     this._indexedPlaylistLen = -1;
     this._seriesCache = new Map();
     this._epgItemByChannelKey = new Map();
+    this._epgDetailLookup = new Map();
+    this._epgDetailSeq = 0;
     this._posterCacheMap = this._loadPosterCache();
     this._posterPreloadQueue = [];
     this._posterPreloadQueuedKeys = new Set();
@@ -533,6 +535,16 @@ class FluiStreamApp {
       seasonsPopup: document.getElementById('seasons-popup'),
       btnCloseSeasonsPopup: document.getElementById('btn-close-seasons-popup'),
       seasonsPopupList: document.getElementById('seasons-popup-list'),
+
+      // EPG Program Detail Fullscreen Modal
+      modalEpgProgram: document.getElementById('modal-epg-program'),
+      btnCloseEpgProgram: document.getElementById('btn-close-epg-program'),
+      epgProgramModalChannel: document.getElementById('epg-program-modal-channel'),
+      epgProgramModalTitle: document.getElementById('epg-program-modal-title'),
+      epgProgramModalMeta: document.getElementById('epg-program-modal-meta'),
+      epgProgramModalProgress: document.getElementById('epg-program-modal-progress'),
+      epgProgramModalProgressFill: document.getElementById('epg-program-modal-progress-fill'),
+      epgProgramModalDesc: document.getElementById('epg-program-modal-desc'),
       seriesTabsBar: document.getElementById('series-tabs-bar'),
       seriesEpisodesContainer: document.getElementById('series-episodes-container'),
 
@@ -911,8 +923,7 @@ class FluiStreamApp {
         this.dom.headerClockDate.textContent = new Intl.DateTimeFormat(lang, {
           weekday: 'short',
           day: '2-digit',
-          month: 'short',
-          year: 'numeric'
+          month: 'short'
         }).format(now);
       } catch {
         this.dom.headerClockDate.textContent = now.toLocaleDateString();
@@ -1430,6 +1441,14 @@ class FluiStreamApp {
         }
       }, { passive: false });
       this.dom.playerEpgExtendedList.addEventListener('click', (e) => {
+        const detailCard = e.target.closest('[data-epg-detail-key]');
+        if (detailCard) {
+          e.preventDefault();
+          e.stopPropagation();
+          const detail = this._epgDetailLookup?.get(detailCard.getAttribute('data-epg-detail-key'));
+          if (detail) this.openEpgProgramModal(detail);
+          return;
+        }
         const playCard = e.target.closest('[data-browse-epg-play-id]');
         if (!playCard) return;
         const id = playCard.getAttribute('data-browse-epg-play-id');
@@ -1446,6 +1465,14 @@ class FluiStreamApp {
       });
       this.dom.playerEpgExtendedList.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
+        const detailCard = e.target.closest('[data-epg-detail-key]');
+        if (detailCard) {
+          e.preventDefault();
+          e.stopPropagation();
+          const detail = this._epgDetailLookup?.get(detailCard.getAttribute('data-epg-detail-key'));
+          if (detail) this.openEpgProgramModal(detail);
+          return;
+        }
         const playCard = e.target.closest('[data-browse-epg-play-id]');
         if (playCard) {
           e.preventDefault();
@@ -1807,7 +1834,7 @@ class FluiStreamApp {
           const isNowFav = storage.toggleFavorite(id);
           favBtn.classList.toggle('is-fav', isNowFav);
           if (this.dom.homeCountFav) {
-            this.dom.homeCountFav.textContent = String(storage.getFavorites().length);
+            this.dom.homeCountFav.textContent = this._formatFavSub(storage.getFavorites().length);
           }
           if (this.currentView === 'favorites' || this.selectedGroup === '__favorites__') {
             this.renderSidebarItems();
@@ -2067,6 +2094,23 @@ class FluiStreamApp {
       });
     }
     if (this.dom.epgTimelineContainer) {
+      this.dom.epgTimelineContainer.addEventListener('click', (e) => {
+        const detailCard = e.target.closest('[data-epg-detail-key]');
+        if (!detailCard) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const detail = this._epgDetailLookup?.get(detailCard.getAttribute('data-epg-detail-key'));
+        if (detail) this.openEpgProgramModal(detail);
+      });
+      this.dom.epgTimelineContainer.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const detailCard = e.target.closest('[data-epg-detail-key]');
+        if (!detailCard) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const detail = this._epgDetailLookup?.get(detailCard.getAttribute('data-epg-detail-key'));
+        if (detail) this.openEpgProgramModal(detail);
+      });
       this.dom.epgTimelineContainer.addEventListener('scroll', () => {
         const el = this.dom.epgTimelineContainer;
         if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) {
@@ -2142,6 +2186,16 @@ class FluiStreamApp {
     });
 
     // Multi-Screen
+    if (this.dom.btnCloseEpgProgram) {
+      this.dom.btnCloseEpgProgram.addEventListener('click', () => this.closeModal(this.dom.modalEpgProgram));
+    }
+    if (this.dom.modalEpgProgram) {
+      this.dom.modalEpgProgram.addEventListener('click', (e) => {
+        if (e.target === this.dom.modalEpgProgram || e.target.classList?.contains('epg-program-fullscreen-body') || e.target.classList?.contains('epg-program-fullscreen-dialog')) {
+          this.closeModal(this.dom.modalEpgProgram);
+        }
+      });
+    }
     if (this.dom.btnCloseMultiscreen) this.dom.btnCloseMultiscreen.addEventListener('click', () => this.closeModal(this.dom.modalMultiscreen));
     if (this.dom.multiscreenLayoutOptions) {
       this.dom.multiscreenLayoutOptions.addEventListener('click', (e) => {
@@ -2315,7 +2369,7 @@ class FluiStreamApp {
 
         if (this.dom.homeCountFav) {
           const favs = storage.getFavorites();
-          this.dom.homeCountFav.textContent = String(favs.length);
+          this.dom.homeCountFav.textContent = this._formatFavSub(favs.length);
         }
 
         if (this.currentView === 'favorites' || this.selectedGroup === '__favorites__') {
@@ -3137,6 +3191,60 @@ class FluiStreamApp {
     }
   }
 
+  _formatSyncTime(timestamp) {
+    if (!timestamp) return '--';
+    const d = new Date(timestamp);
+    const now = new Date();
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    if (!sameDay) return this.formatLastUpdated(timestamp);
+    const lang = i18n.currentLanguage || 'pt-BR';
+    const hour12 = storage.getSettings().timeFormat === '12h';
+    try {
+      return new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hour12 }).format(d);
+    } catch {
+      return d.toTimeString().slice(0, 5);
+    }
+  }
+
+  _formatDurationCompact(totalMinutes) {
+    const mins = Math.max(0, Math.round(totalMinutes));
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem === 0 ? `${h}h` : `${h}h ${rem} min`;
+  }
+
+  _formatWatchedAgo(playedAt) {
+    const mins = Math.floor((Date.now() - playedAt) / 60000);
+    if (!Number.isFinite(mins)) return '';
+    if (mins < 1) return i18n.get('homeWatchedJustNow');
+    let time;
+    if (mins < 60) time = `${mins} min`;
+    else if (mins < 1440) time = `${Math.floor(mins / 60)} h`;
+    else time = `${Math.floor(mins / 1440)} d`;
+    return i18n.get('homeWatchedAgo').replace('{time}', time);
+  }
+
+  _formatRemaining(posSec, durSec) {
+    const rem = Math.max(0, durSec - posSec);
+    return i18n.get('homeRemaining').replace('{time}', this._formatDurationCompact(Math.max(1, Math.round(rem / 60))));
+  }
+
+  _formatCount(n) {
+    return new Intl.NumberFormat(i18n.currentLanguage || 'pt-BR').format(n || 0);
+  }
+
+  _formatEpgSub() {
+    const desc = i18n.get('homeEpgSubDesc');
+    return this.epg.channels.size > 0
+      ? `${desc} • ${this._formatCount(this.epg.channels.size)} ${i18n.get('homeUnitChannels').toLowerCase()}`
+      : desc;
+  }
+
+  _formatFavSub(favCount) {
+    return `${i18n.get('homeFavSubDesc')} • ${this._formatCount(favCount)} ${i18n.get('homeUnitItems')}`;
+  }
+
   renderHomeHub() {
     if (this.playlist?.items?.length > 0) {
       this._ensurePlaylistIndexes();
@@ -3144,18 +3252,16 @@ class FluiStreamApp {
     const summary = this.playlist.summary || { total: 0, live: 0, movies: 0, series: 0 };
     const favCount = storage.getFavorites().length;
     const prof = storage.getActiveProfile();
-    const sectionTs = (type) => this.formatLastUpdated(prof?.sectionUpdatedAt?.[type] || prof?.updatedAt);
+    const sectionTs = (type) => this._formatSyncTime(prof?.sectionUpdatedAt?.[type] || prof?.updatedAt);
 
-    if (this.dom.homeCountLive) this.dom.homeCountLive.textContent = String(summary.live || 0);
-    if (this.dom.homeCountMovies) this.dom.homeCountMovies.textContent = String(summary.movies || 0);
-    if (this.dom.homeCountSeries) this.dom.homeCountSeries.textContent = String(summary.series || 0);
+    if (this.dom.homeCountLive) this.dom.homeCountLive.textContent = `${this._formatCount(summary.live || 0)} ${i18n.get('homeUnitChannels')}`;
+    if (this.dom.homeCountMovies) this.dom.homeCountMovies.textContent = `${this._formatCount(summary.movies || 0)} ${i18n.get('homeUnitTitles')}`;
+    if (this.dom.homeCountSeries) this.dom.homeCountSeries.textContent = `${this._formatCount(summary.series || 0)} ${i18n.get('homeUnitSeries')}`;
     if (this.dom.homeUpdatedLive) this.dom.homeUpdatedLive.textContent = sectionTs(ItemType.LIVE);
     if (this.dom.homeUpdatedMovies) this.dom.homeUpdatedMovies.textContent = sectionTs(ItemType.MOVIE);
     if (this.dom.homeUpdatedSeries) this.dom.homeUpdatedSeries.textContent = sectionTs(ItemType.SERIES);
-    if (this.dom.homeCountFav) this.dom.homeCountFav.textContent = String(favCount);
-
-    const epgProgs = Array.from(this.epg.programmes.values()).reduce((a, b) => a + b.length, 0);
-    if (this.dom.homeEpgSub) this.dom.homeEpgSub.textContent = epgProgs > 0 ? `${this.epg.channels.size} ch • ${epgProgs} prog` : 'XMLTV';
+    if (this.dom.homeCountFav) this.dom.homeCountFav.textContent = this._formatFavSub(favCount);
+    if (this.dom.homeEpgSub) this.dom.homeEpgSub.textContent = this._formatEpgSub();
 
     // Featured / Recents + Continue Watching
     if (this.dom.homeFeaturedList) {
@@ -3163,20 +3269,35 @@ class FluiStreamApp {
       if (this.dom.btnHomeClearHistory) {
         this.dom.btnHomeClearHistory.classList.toggle('hidden', recents.length === 0);
       }
-      const list = recents.slice(0, storage.getHistoryLimit());
+      const list = recents.slice(0, Math.min(storage.getHistoryLimit(), 8));
       if (list.length === 0) {
         this.dom.homeFeaturedList.innerHTML = `<p style="color: var(--text-secondary); font-size: 0.84rem; text-align: center; padding: 2rem 0;">${i18n.get('emptyHistory')}</p>`;
       } else {
         this.dom.homeFeaturedList.innerHTML = list.map(item => {
-          const prog = item.type !== ItemType.LIVE ? storage.getWatchProgress(item.id) : null;
+          const isLive = item.type === ItemType.LIVE;
+          const prog = !isLive ? storage.getWatchProgress(item.id) : null;
           const pct = prog?.percent || 0;
           const logo = this._getCachedPoster(item, false) || M3UParser.normalizeLogoUrl(item.logo) || 'assets/logo.svg';
+          const typeLabel = isLive ? i18n.get('homeMediaLive') : (item.type === ItemType.SERIES ? i18n.get('homeMediaSeries') : i18n.get('homeMediaMovie'));
+          let metaDetail = '';
+          if (!isLive && prog && prog.durSec > 0 && prog.posSec < prog.durSec) {
+            metaDetail = this._formatRemaining(prog.posSec, prog.durSec);
+          } else if (item.playedAt) {
+            metaDetail = this._formatWatchedAgo(item.playedAt);
+          } else {
+            metaDetail = item.group || '';
+          }
+          const subText = metaDetail ? `${typeLabel} • ${metaDetail}` : typeLabel;
           return `
-            <div class="featured-item-row" data-featured-url="${this.escapeHtml(item.url)}" data-featured-id="${this.escapeHtml(item.id)}" tabindex="0" role="button">
-              <img class="featured-item-thumb" data-thumb-id="${this.escapeHtml(item.id)}" src="${logo}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+            <div class="featured-item-row ${isLive ? 'featured-item-row--live' : ''}" data-featured-url="${this.escapeHtml(item.url)}" data-featured-id="${this.escapeHtml(item.id)}" tabindex="0" role="button">
+              <img class="featured-item-thumb" data-thumb-id="${this.escapeHtml(item.id)}" src="${this.escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+              <div class="featured-item-scrim" aria-hidden="true"></div>
               <div class="featured-item-meta">
                 <div class="featured-item-title">${this.escapeHtml(item.name)}</div>
-                <div class="featured-item-sub">${this.escapeHtml(item.group || item.type || '')}</div>
+                <div class="featured-item-bottom">
+                  <span class="featured-item-sub">${this.escapeHtml(subText)}</span>
+                  ${pct > 0 ? `<span class="featured-item-pct">${pct}%</span>` : ''}
+                </div>
                 ${pct > 0 ? `<div class="featured-progress-bar"><div class="featured-progress-fill" style="width:${pct}%"></div></div>` : ''}
               </div>
             </div>
@@ -4951,8 +5072,7 @@ class FluiStreamApp {
     this._lastExtendedEpgSig = '';
     this.updateCurrentEpgDisplay?.();
     if (this.dom?.homeEpgSub) {
-      const epgProgs = Array.from(this.epg.programmes.values()).reduce((a, b) => a + b.length, 0);
-      this.dom.homeEpgSub.textContent = epgProgs > 0 ? `${this.epg.channels.size} ch • ${epgProgs} prog` : 'XMLTV';
+      this.dom.homeEpgSub.textContent = this._formatEpgSub();
     }
     this._refreshVisibleSidebarLiveEpg();
     if (this.activeScreen === 'epg') {
@@ -5086,12 +5206,102 @@ class FluiStreamApp {
     return [...withEpg, ...withoutEpg];
   }
 
+  _registerEpgDetail(detail, scope = 'default') {
+    if (!this._epgDetailLookup) this._epgDetailLookup = new Map();
+    if (!this._epgDetailSeq) this._epgDetailSeq = 0;
+    const key = `${scope}_epg_d_${++this._epgDetailSeq}`;
+    this._epgDetailLookup.set(key, detail);
+    return key;
+  }
+
+  _clearEpgDetailsForScope(scope = 'default') {
+    if (!this._epgDetailLookup) {
+      this._epgDetailLookup = new Map();
+      return;
+    }
+    const prefix = `${scope}_epg_d_`;
+    for (const k of this._epgDetailLookup.keys()) {
+      if (k.startsWith(prefix)) this._epgDetailLookup.delete(k);
+    }
+  }
+
+  openEpgProgramModal(detail) {
+    if (!detail || !this.dom?.modalEpgProgram) return;
+    if (this.dom.epgProgramModalChannel) {
+      this.dom.epgProgramModalChannel.textContent = detail.channelName || '';
+    }
+    if (this.dom.epgProgramModalTitle) {
+      this.dom.epgProgramModalTitle.textContent = detail.title || '';
+    }
+    if (this.dom.epgProgramModalMeta) {
+      const pills = [];
+      if (detail.isNow) {
+        pills.push(`<span class="epg-program-meta-pill is-live"><span class="epg-ext-live-dot" aria-hidden="true"></span>${this.escapeHtml(i18n.get('epgTimelineNow'))}</span>`);
+      }
+      if (detail.startStr || detail.stopStr) {
+        const range = `${detail.dateLabel || ''}${detail.startStr || ''}${detail.stopStr ? ` - ${detail.stopStr}` : ''}`;
+        pills.push(`<span class="epg-program-meta-pill">${this.escapeHtml(range)}</span>`);
+      }
+      if (Number.isFinite(detail.totalMin) && detail.totalMin > 0) {
+        let durText = `${this.escapeHtml(i18n.get('epgProgramDurationLabel'))}: ${this.escapeHtml(this._formatDurationCompact(detail.totalMin))}`;
+        if (detail.isNow && Number.isFinite(detail.remMin)) {
+          durText += ` • ${detail.remMin} min ${this.escapeHtml(i18n.get('epgTimeRemaining'))}`;
+        }
+        pills.push(`<span class="epg-program-meta-pill">${durText}</span>`);
+      }
+      if (detail.isPast) {
+        pills.push(`<span class="epg-program-meta-pill is-past">${this.escapeHtml(i18n.get('epgEnded'))}</span>`);
+      }
+      this.dom.epgProgramModalMeta.innerHTML = pills.join('');
+    }
+    if (this.dom.epgProgramModalProgress) {
+      const pct = Math.min(100, Math.max(0, Number(detail.pct) || 0));
+      this.dom.epgProgramModalProgress.classList.toggle('hidden', !detail.isNow);
+      if (this.dom.epgProgramModalProgressFill) {
+        this.dom.epgProgramModalProgressFill.style.width = `${pct}%`;
+      }
+    }
+    if (this.dom.epgProgramModalDesc) {
+      this.dom.epgProgramModalDesc.textContent = detail.desc || i18n.get('epgProgramNoSynopsis');
+    }
+    this.openModal(this.dom.modalEpgProgram);
+    if (this.dom.btnCloseEpgProgram) {
+      this.dom.btnCloseEpgProgram.focus({ preventScroll: true });
+    }
+  }
+
   _buildLiveEpgChannelRowsHtml(entries, playAttrName = 'data-play-id', playingId = null) {
+    const scope = playAttrName === 'data-browse-epg-play-id' ? 'browse' : 'timeline';
+    this._clearEpgDetailsForScope(scope);
+    const viewDetailsTitle = this.escapeHtml(i18n.get('epgProgramViewDetails'));
+    const nowMs = Date.now();
+    const toProgDetail = (p, chName, isNow) => {
+      const startMs = p.start instanceof Date ? p.start.getTime() : NaN;
+      const stopMs = p.stop instanceof Date ? p.stop.getTime() : NaN;
+      const validRange = Number.isFinite(startMs) && Number.isFinite(stopMs) && stopMs > startMs;
+      const totalMin = validRange ? Math.max(1, Math.round((stopMs - startMs) / 60000)) : 0;
+      const remMin = isNow && validRange ? Math.max(0, Math.round((stopMs - nowMs) / 60000)) : 0;
+      const pct = isNow && validRange ? Math.min(100, Math.max(0, Math.round(((nowMs - startMs) / (stopMs - startMs)) * 100))) : 0;
+      return {
+        title: p.title,
+        desc: p.desc || '',
+        channelName: chName || '',
+        startStr: p.formattedStart || '',
+        stopStr: p.formattedStop || '',
+        dateLabel: '',
+        totalMin,
+        remMin,
+        isNow,
+        isPast: false,
+        pct
+      };
+    };
     return entries.map(({ ch, cur, upcoming }) => {
       const chips = [];
       if (cur) {
+        const key = this._registerEpgDetail(toProgDetail(cur, ch.name, true), scope);
         chips.push(`
-          <div class="epg-prog-chip is-now" tabindex="0">
+          <div class="epg-prog-chip is-now" tabindex="0" role="button" data-epg-detail-key="${key}" title="${viewDetailsTitle}">
             <div class="epg-prog-chip-time">${this.escapeHtml(i18n.get('epgTimelineNow'))} • ${cur.formattedStart} - ${cur.formattedStop}</div>
             <div class="epg-prog-chip-title">${this.escapeHtml(cur.title)}</div>
             ${cur.desc ? `<div class="epg-prog-chip-desc">${this.escapeHtml(cur.desc)}</div>` : ''}
@@ -5099,8 +5309,9 @@ class FluiStreamApp {
         `);
       }
       upcoming.forEach(p => {
+        const key = this._registerEpgDetail(toProgDetail(p, ch.name, false), scope);
         chips.push(`
-          <div class="epg-prog-chip" tabindex="0">
+          <div class="epg-prog-chip" tabindex="0" role="button" data-epg-detail-key="${key}" title="${viewDetailsTitle}">
             <div class="epg-prog-chip-time">${p.formattedStart} - ${p.formattedStop}</div>
             <div class="epg-prog-chip-title">${this.escapeHtml(p.title)}</div>
             ${p.desc ? `<div class="epg-prog-chip-desc">${this.escapeHtml(p.desc)}</div>` : ''}
@@ -8393,8 +8604,11 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       }
 
       if (displayList.length === 0) {
+        this._clearEpgDetailsForScope('browse');
         this.dom.playerEpgExtendedList.innerHTML = `<p class="help-text">${this.escapeHtml(i18n.get('noEpgAvailable'))}</p>`;
       } else {
+        this._clearEpgDetailsForScope('browse');
+        const viewDetailsTitle = this.escapeHtml(i18n.get('epgProgramViewDetails'));
         const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
         const lang = i18n.currentLanguage || 'pt-BR';
         this.dom.playerEpgExtendedList.innerHTML = displayList.map(p => {
@@ -8414,8 +8628,21 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
           const metaRight = isNow
             ? `${remMin} min ${this.escapeHtml(i18n.get('epgTimeRemaining'))}`
             : (isPast ? this.escapeHtml(i18n.get('epgEnded')) : `${totalMin} min`);
+          const detailKey = this._registerEpgDetail({
+            title: p.title,
+            desc: p.desc || '',
+            channelName: this.currentPlayingItem?.name || '',
+            startStr,
+            stopStr,
+            dateLabel,
+            totalMin,
+            remMin,
+            isNow,
+            isPast,
+            pct
+          }, 'browse');
           return `
-            <div class="player-epg-extended-item ${isNow ? 'is-now' : (isPast ? 'is-past' : '')}" tabindex="0">
+            <div class="player-epg-extended-item ${isNow ? 'is-now' : (isPast ? 'is-past' : '')}" tabindex="0" role="button" data-epg-detail-key="${detailKey}" title="${viewDetailsTitle}">
               <div class="epg-ext-header">
                 <span class="epg-ext-time">${isNow ? `<span class="epg-ext-live-dot" aria-hidden="true"></span>${this.escapeHtml(i18n.get('epgTimelineNow'))} • ` : this.escapeHtml(dateLabel)}${startStr} - ${stopStr}</span>
                 <span class="epg-ext-duration">${metaRight}</span>

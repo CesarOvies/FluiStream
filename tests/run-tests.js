@@ -4,6 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -137,7 +138,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 334, `Esperado exatamente 334 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 354, `Esperado exatamente 354 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -6625,6 +6626,8 @@ await test('EPG enxuto sem repetição, navegação D-Pad/setas até EPG e botã
       };
     }
     escapeHtml(s) { return String(s || ''); }
+    ${extractMethod(appJs, '_registerEpgDetail')}
+    ${extractMethod(appJs, '_clearEpgDetailsForScope')}
     ${extractMethod(appJs, 'updateCurrentEpgDisplay')}
   })`, { curProg, makeEl, ItemType: { LIVE: 'live' }, i18n: { get: (k) => k }, document: { activeElement: null } });
 
@@ -7369,6 +7372,8 @@ await test('EPG timeline horizontal: getChannelTimeline, extractQualityBadge, fo
       };
     }
     escapeHtml(s) { return String(s || ''); }
+    ${extractMethod(appJs, '_registerEpgDetail')}
+    ${extractMethod(appJs, '_clearEpgDetailsForScope')}
     ${extractMethod(appJs, 'updateCurrentEpgDisplay')}
   })`, { epg: parser, makeEl, ItemType: { LIVE: 'live' }, i18n: { get: (k) => k, currentLanguage: 'pt-BR' }, document: { activeElement: null } });
 
@@ -7725,6 +7730,8 @@ await test('EPG responsivo em telas curtas/pequenas: sem corte vertical/horizont
       };
     }
     escapeHtml(s) { return String(s || ''); }
+    ${extractMethod(appJs, '_registerEpgDetail')}
+    ${extractMethod(appJs, '_clearEpgDetailsForScope')}
     ${extractMethod(appJs, 'updateCurrentEpgDisplay')}
   })`, { epg: epgMock, makeEl, ItemType: { LIVE: 'live' }, i18n: { get: (k) => k, currentLanguage: 'pt-BR' }, document: { activeElement: null } });
 
@@ -8030,6 +8037,8 @@ await test('Bug 2 (EPG Startup): hasActiveOrUpcomingPrograms, saveEpg vazio, loa
     renderEpgTimeline() {}
     addAppNotification() {}
     ${extractMethod(appJs, 'getResolvedEpgSources')}
+    ${extractMethod(appJs, '_formatCount')}
+    ${extractMethod(appJs, '_formatEpgSub')}
     ${extractMethod(appJs, '_refreshVisibleSidebarLiveEpg')}
     ${extractMethod(appJs, '_applyEpgUpdateToUi')}
     ${extractMethod(appJs, 'refreshAllEpgSources')}
@@ -8057,7 +8066,7 @@ await test('Bug 2 (EPG Startup): hasActiveOrUpcomingPrograms, saveEpg vazio, loa
   const loaded = await app.ensureProfileEpgLoaded(prof, { background: true, waitMs: 500 });
   assert.equal(loaded, true);
   assert.deepEqual(fetchCalls, ['https://good.example/epg.xml']);
-  assert.equal(app.dom.homeEpgSub.textContent, '1 ch • 1 prog');
+  assert.equal(app.dom.homeEpgSub.textContent, 'homeEpgSubDesc • 1 homeunitchannels');
   assert.equal(subEl.textContent, 'Ao Vivo Agora', 'Lista lateral de canais ao vivo deve atualizar subtítulo com programa atual');
   assert.equal(app._lastExtendedEpgSig, '');
 
@@ -8134,6 +8143,153 @@ await test('Bug 3 (Windows Fullscreen Zap): troca de canal HLS no Desktop não e
   } finally {
     globalThis.window = prevWin;
   }
+});
+
+console.log('\n--- 42. Design System Midnight Obsidian, Home Hub Contract & Android SHA-256 Sync ---');
+
+await test('CSS deve expor tokens Midnight Obsidian & Cyan-Violet sem vazamentos de accent amber primário', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+
+  assert.match(css, /--bg-canvas:\s*#0B0F1A;/i);
+  assert.match(css, /--bg-surface-solid:\s*#111727;/i);
+  assert.match(css, /--accent-cyan:\s*#38BDF8;/i);
+  assert.match(css, /--accent-amber:\s*#38BDF8;/i);
+
+  // Remove o bloco semântico permitido .sky-dot--amber antes de checar vazamentos de #F59E0B / #FBBF24
+  const cssWithoutSkyAmber = css.replace(/\.sky-dot--amber\s*\{[^}]*\}/g, '');
+  const leaks = [];
+  cssWithoutSkyAmber.split(/\r?\n/).forEach((line, idx) => {
+    if (/#F59E0B|#FBBF24/i.test(line)) leaks.push(`${idx + 1}: ${line.trim()}`);
+  });
+  assert.deepEqual(leaks, [], `Vazamentos de accent amber encontrados em style.css:\n${leaks.join('\n')}`);
+});
+
+await test('Home Hub deve preservar contrato visual, 16:9 cover, D-pad .btn-bento-refresh e zero inline amber no index.html', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // Contrato Home Hub
+  for (const cls of ['home-section-pill', 'btn-clear-minimal', 'btn-link-accent']) {
+    assert.ok(html.includes(cls), `index.html deve conter ${cls}`);
+    assert.ok(css.includes(`.${cls}`), `style.css deve estilizar .${cls}`);
+  }
+  for (const cls of ['featured-item-scrim', 'featured-item-row--live']) {
+    assert.ok(css.includes(`.${cls}`), `style.css deve estilizar .${cls}`);
+    assert.ok(appJs.includes(cls), `app.js deve renderizar ${cls}`);
+  }
+
+  // .featured-item-thumb com aspect-ratio: 16 / 9 e object-fit: cover
+  const thumbRule = css.match(/(?<!\.featured-item-row--live\s)\.featured-item-thumb\s*\{[^}]*\}/);
+  assert.ok(thumbRule, 'style.css deve definir regra base .featured-item-thumb');
+  assert.match(thumbRule[0], /aspect-ratio:\s*16\s*\/\s*9\s*;/);
+  assert.match(thumbRule[0], /object-fit:\s*cover\s*;/);
+
+  // Hooks D-pad preservados em .btn-bento-refresh
+  assert.ok(html.includes('btn-bento-refresh'), 'index.html deve preservar .btn-bento-refresh');
+  assert.match(css, /\.btn-bento-refresh:focus(?:-visible)?/);
+  assert.match(appJs, /\.btn-bento-refresh/);
+
+  // Zero estilos inline amber no index.html
+  const inlineAmber = [];
+  html.split(/\r?\n/).forEach((line, idx) => {
+    if (/#F59E0B|#FBBF24|rgba\(\s*245\s*,\s*158\s*,\s*11|rgba\(\s*251\s*,\s*191\s*,\s*36/i.test(line)) {
+      inlineAmber.push(`${idx + 1}: ${line.trim()}`);
+    }
+  });
+  assert.deepEqual(inlineAmber, [], `Estilos inline amber encontrados em index.html:\n${inlineAmber.join('\n')}`);
+});
+
+await test('Assets Android devem estar sincronizados byte-a-byte (SHA-256) com src/web/', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const syncedFiles = [
+    'index.html',
+    'manifest.webmanifest',
+    'css/style.css',
+    'js/app.js',
+    'js/localization.js'
+  ];
+
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  for (const rel of syncedFiles) {
+    const webHash = sha256(resolve(rootDir, 'src/web', rel));
+    const androidHash = sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel));
+    assert.equal(androidHash, webHash, `SHA-256 divergente para ${rel} (web=${webHash} android=${androidHash})`);
+  }
+});
+
+await test('ic_launcher_background deve permanecer #06101E e manifest.webmanifest deve usar #0B0F1A', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const colorsXml = readFileSync(resolve(rootDir, 'src/android/app/src/main/res/values/colors.xml'), 'utf8');
+  assert.match(colorsXml, /<color name="ic_launcher_background">#06101E<\/color>/i);
+
+  const manifest = JSON.parse(readFileSync(resolve(rootDir, 'src/web/manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.background_color.toUpperCase(), '#0B0F1A');
+  assert.equal(manifest.theme_color.toUpperCase(), '#0B0F1A');
+});
+
+await test('Sidebar split-pane deve usar clamp() responsivo e quebrar nomes/subtítulos sem truncamento nowrap', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+
+  const splitRule = css.match(/(?:^|\r?\n)\.split-pane-shell\s*\{[^}]*\}/);
+  assert.ok(splitRule, 'style.css deve definir regra base .split-pane-shell');
+  assert.match(splitRule[0], /grid-template-columns:\s*clamp\([^)]+\)\s+minmax\(0,\s*1fr\)\s*;/);
+
+  const nameRule = css.match(/(?:^|\r?\n)\.sidebar-item-name\s*\{[^}]*\}/);
+  assert.ok(nameRule, 'style.css deve definir regra base .sidebar-item-name');
+  assert.match(nameRule[0], /white-space:\s*normal\s*;/);
+  assert.match(nameRule[0], /overflow:\s*visible\s*;/);
+  assert.match(nameRule[0], /overflow-wrap:\s*anywhere\s*;/);
+  assert.doesNotMatch(nameRule[0], /white-space:\s*nowrap/);
+
+  const subRule = css.match(/(?:^|\r?\n)\.sidebar-item-sub\s*\{[^}]*\}/);
+  assert.ok(subRule, 'style.css deve definir regra base .sidebar-item-sub');
+  assert.match(subRule[0], /-webkit-line-clamp:\s*2\s*;/);
+  assert.match(subRule[0], /white-space:\s*normal\s*;/);
+});
+
+await test('EPG cards/chips devem usar line-clamp sem scrollbar interna e #modal-epg-program não deve pausar/parar o stream', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  const bodyRule = css.match(/\.player-epg-extended-list\.is-channel-timeline\s+\.epg-ext-body\s*\{[^}]*\}/);
+  assert.ok(bodyRule, 'style.css deve definir .player-epg-extended-list.is-channel-timeline .epg-ext-body');
+  assert.match(bodyRule[0], /overflow:\s*hidden\s*;/);
+
+  const extDescRule = css.match(/\.player-epg-extended-list\.is-channel-timeline\s+\.epg-ext-desc\s*\{[^}]*\}/);
+  assert.ok(extDescRule, 'style.css deve definir .player-epg-extended-list.is-channel-timeline .epg-ext-desc');
+  assert.match(extDescRule[0], /-webkit-line-clamp:\s*\d+\s*;/);
+  assert.match(extDescRule[0], /text-overflow:\s*ellipsis\s*;/);
+  assert.doesNotMatch(extDescRule[0], /overflow-y:\s*auto/);
+
+  const chipDescRule = css.match(/\.epg-prog-chip-desc\s*\{[^}]*\}/);
+  assert.ok(chipDescRule, 'style.css deve definir .epg-prog-chip-desc');
+  assert.match(chipDescRule[0], /-webkit-line-clamp:\s*\d+\s*;/);
+  assert.match(chipDescRule[0], /text-overflow:\s*ellipsis\s*;/);
+  assert.doesNotMatch(chipDescRule[0], /overflow-y:\s*auto/);
+
+  assert.ok(html.includes('id="modal-epg-program"'), 'index.html deve conter #modal-epg-program');
+  assert.ok(html.includes('id="btn-close-epg-program"'), 'index.html deve conter #btn-close-epg-program');
+
+  const modalStart = appJs.indexOf('\n  openEpgProgramModal(');
+  assert.ok(modalStart >= 0, 'app.js deve definir openEpgProgramModal');
+  const modalBrace = appJs.indexOf('{', modalStart);
+  let depth = 0;
+  let modalEnd = modalBrace;
+  for (let i = modalBrace; i < appJs.length; i++) {
+    if (appJs[i] === '{') depth++;
+    else if (appJs[i] === '}' && --depth === 0) { modalEnd = i + 1; break; }
+  }
+  const modalFn = appJs.slice(modalStart, modalEnd);
+  assert.doesNotMatch(modalFn, /\bstopPlayback\s*\(/);
+  assert.doesNotMatch(modalFn, /\.stop\s*\(/);
+  assert.doesNotMatch(modalFn, /\.pause\s*\(/);
 });
 
 console.log(`\n========================================`);

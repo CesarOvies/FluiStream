@@ -100,13 +100,13 @@ public partial class MainForm : Form
         Size = new Size(1280, 720);
         MinimumSize = DefaultMinimumWindowSize;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(6, 16, 30); // #06101E
+        BackColor = Color.FromArgb(11, 15, 26); // #0B0F1A
         ForeColor = Color.FromArgb(240, 246, 252); // #F0F6FC
 
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(6, 16, 30) // #06101E
+            DefaultBackgroundColor = Color.FromArgb(11, 15, 26) // #0B0F1A
         };
 
         InitializeVlcPlayer();
@@ -756,7 +756,7 @@ public partial class MainForm : Form
             MinimizeBox = false,
             ShowInTaskbar = false,
             StartPosition = FormStartPosition.CenterParent,
-            BackColor = Color.FromArgb(15, 23, 42), // #0F172A
+            BackColor = Color.FromArgb(17, 23, 39), // #111727
             ForeColor = Color.FromArgb(240, 246, 252), // #F0F6FC
             ClientSize = new Size(500, 320),
             Text = LocalizationService.Get("UpdateAvailableTitle")
@@ -775,7 +775,7 @@ public partial class MainForm : Form
             Dock = DockStyle.Top,
             Height = 44,
             Font = new Font("Segoe UI", 11, FontStyle.Bold),
-            ForeColor = Color.FromArgb(245, 158, 11) // #F59E0B Amber
+            ForeColor = Color.FromArgb(56, 189, 248) // #38BDF8 Cyan
         };
 
         var txtNotes = new TextBox
@@ -783,7 +783,7 @@ public partial class MainForm : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            BackColor = Color.FromArgb(6, 16, 30), // #06101E
+            BackColor = Color.FromArgb(11, 15, 26), // #0B0F1A
             ForeColor = Color.FromArgb(148, 163, 184), // #94A3B8
             BorderStyle = BorderStyle.FixedSingle,
             Location = new Point(20, 52),
@@ -828,7 +828,7 @@ public partial class MainForm : Form
         var btnCancel = new Button
         {
             Text = LocalizationService.Get("BtnCancel"),
-            BackColor = Color.FromArgb(6, 16, 30), // #06101E
+            BackColor = Color.FromArgb(11, 15, 26), // #0B0F1A
             ForeColor = Color.FromArgb(240, 246, 252), // #F0F6FC
             FlatStyle = FlatStyle.Flat,
             Size = new Size(140, 38),
@@ -1593,14 +1593,14 @@ public partial class MainForm : Form
             {
                 Text = "▶",
                 Size = new Size(68, 68),
-                BackColor = Color.FromArgb(15, 23, 42),
-                ForeColor = Color.FromArgb(245, 158, 11),
+                BackColor = Color.FromArgb(17, 23, 39),
+                ForeColor = Color.FromArgb(56, 189, 248),
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand,
                 Font = new Font("Segoe UI", 20, FontStyle.Bold)
             };
             _btnCenterPlayOverlay.FlatAppearance.BorderSize = 2;
-            _btnCenterPlayOverlay.FlatAppearance.BorderColor = Color.FromArgb(245, 158, 11);
+            _btnCenterPlayOverlay.FlatAppearance.BorderColor = Color.FromArgb(56, 189, 248);
             _btnCenterPlayOverlay.Click += (s, e) =>
             {
                 _vlcPlayer?.Pause();
@@ -1629,7 +1629,7 @@ public partial class MainForm : Form
             {
                 Text = LocalizationService.Get(_isPipMode ? "ExitPipBtn" : "ExitFullscreenBtn"),
                 Size = new Size(260, 38),
-                BackColor = Color.FromArgb(15, 23, 42), // #0F172A
+                BackColor = Color.FromArgb(17, 23, 39), // #111727
                 ForeColor = Color.FromArgb(240, 246, 252), // #F0F6FC
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand,
@@ -1637,7 +1637,7 @@ public partial class MainForm : Form
                 Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
             _btnExitFullscreen.FlatAppearance.BorderSize = 1;
-            _btnExitFullscreen.FlatAppearance.BorderColor = Color.FromArgb(245, 158, 11); // #F59E0B
+            _btnExitFullscreen.FlatAppearance.BorderColor = Color.FromArgb(56, 189, 248); // #38BDF8
             _btnExitFullscreen.Click += (s, e) =>
             {
                 if (_isPipMode) SetMiniPlayerPip(false);
@@ -1738,9 +1738,9 @@ public partial class MainForm : Form
     {
         if (_btnVlcTools != null && _pnlVlcToolsMenu != null) return;
 
-        var darkSurface = Color.FromArgb(15, 23, 42);
+        var darkSurface = Color.FromArgb(17, 23, 39);
         var darkInput = Color.FromArgb(30, 41, 59);
-        var amberAccent = Color.FromArgb(245, 158, 11);
+        var amberAccent = Color.FromArgb(56, 189, 248);
         var lightText = Color.FromArgb(240, 246, 252);
         var mutedText = Color.FromArgb(148, 163, 184);
 
@@ -1748,7 +1748,7 @@ public partial class MainForm : Form
         {
             Text = LocalizationService.Get("VlcToolsBtn"),
             Size = new Size(164, 36),
-            BackColor = Color.FromArgb(15, 23, 42),
+            BackColor = Color.FromArgb(17, 23, 39),
             ForeColor = lightText,
             FlatStyle = FlatStyle.Flat,
             Cursor = Cursors.Hand,
@@ -2083,7 +2083,7 @@ public partial class MainForm : Form
             }
             if (_btnVlcMute != null)
             {
-                _btnVlcMute.ForeColor = _vlcPlayer.Mute ? Color.FromArgb(245, 158, 11) : Color.FromArgb(240, 246, 252);
+                _btnVlcMute.ForeColor = _vlcPlayer.Mute ? Color.FromArgb(56, 189, 248) : Color.FromArgb(240, 246, 252);
             }
             if (_cmbVlcAspect != null)
             {
@@ -2735,7 +2735,7 @@ public partial class MainForm : Form
             MinimizeBox = false,
             ShowInTaskbar = false,
             StartPosition = FormStartPosition.CenterParent,
-            BackColor = Color.FromArgb(15, 23, 42), // #0F172A
+            BackColor = Color.FromArgb(17, 23, 39), // #111727
             ForeColor = Color.FromArgb(240, 246, 252), // #F0F6FC
             ClientSize = new Size(420, 180),
             Text = title
