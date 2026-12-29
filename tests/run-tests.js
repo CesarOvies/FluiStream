@@ -8292,6 +8292,48 @@ await test('EPG cards/chips devem usar line-clamp sem scrollbar interna e #modal
   assert.doesNotMatch(modalFn, /\.pause\s*\(/);
 });
 
+await test('Updater Windows atômico deve usar retry/rename-aside/cleanup e pruneObsoleteUpdateNotifications no startup e checkAppUpdates', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const updateCs = readFileSync(resolve(rootDir, 'src/desktop/UpdateService.cs'), 'utf8');
+  const programCs = readFileSync(resolve(rootDir, 'src/desktop/Program.cs'), 'utf8');
+  const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  // UpdateService.cs: apply-update.ps1, ExecutionPolicy Bypass, retry loop, rename-aside (.old / Move-Item), exe length check e CleanupOldUpdateArtifacts
+  assert.match(updateCs, /-ExecutionPolicy Bypass/);
+  assert.match(updateCs, /apply-update\.ps1/);
+  assert.match(updateCs, /for \(\$i = 0; \$i -lt \d+; \$i\+\+\)/);
+  assert.match(updateCs, /\$oldExe = "\$targetExe\.old"/);
+  assert.match(updateCs, /Move-Item -LiteralPath \$targetExe -Destination \$oldExe/);
+  assert.match(updateCs, /\.Length -eq \$expectedLen/);
+  assert.match(updateCs, /CleanupOldUpdateArtifacts\(\)/);
+
+  // Program.cs: limpa artefatos antigos na inicialização
+  assert.match(programCs, /UpdateService\.CleanupOldUpdateArtifacts\(\);/);
+
+  // MainForm.cs: para o VLC antes de aplicar update atômico
+  assert.match(mainFormCs, /_vlcPlayer\?\.Stop\(\);[\s\S]{0,120}UpdateService\.ApplyUpdateAndRestart\(/);
+
+  // app.js: importa isNewerVersion, define pruneObsoleteUpdateNotifications e chama em loadSavedState e checkAppUpdates
+  assert.match(appJs, /import\s*\{[^}]*\bisNewerVersion\b[^}]*\}\s*from\s*'\.\/version\.js'/);
+  assert.match(appJs, /\n  pruneObsoleteUpdateNotifications\(\)\s*\{/);
+
+  const sliceMethod = (src, sig) => {
+    const start = src.indexOf(sig);
+    assert.ok(start >= 0, `Método não encontrado: ${sig}`);
+    const brace = src.indexOf('{', start);
+    let depth = 0;
+    for (let i = brace; i < src.length; i++) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+    }
+    throw new Error(`Chaves desbalanceadas em: ${sig}`);
+  };
+
+  assert.match(sliceMethod(appJs, 'async loadSavedState()'), /this\.pruneObsoleteUpdateNotifications\(\);/);
+  assert.match(sliceMethod(appJs, 'async checkAppUpdates('), /this\.pruneObsoleteUpdateNotifications\(\);/);
+});
+
 console.log(`\n========================================`);
 console.log(`Resultados dos Testes: ${passedTests}/${totalTests} passaram.`);
 console.log(`========================================\n`);

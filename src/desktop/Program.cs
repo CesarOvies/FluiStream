@@ -11,6 +11,7 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        UpdateService.CleanupOldUpdateArtifacts();
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.Run(new MainForm());
@@ -19,6 +20,7 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        UpdateService.CleanupOldUpdateArtifacts();
         CrossPlatformHost.Run(args);
     }
 #endif
