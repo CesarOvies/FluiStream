@@ -34,7 +34,7 @@ public static class CrossPlatformHost
 
     private static string GetAppVersion()
     {
-        return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
+        return UpdateService.GetEffectiveAppVersion();
     }
 
     private static string GetHostPlatform()
@@ -561,18 +561,7 @@ public static class CrossPlatformHost
 
     private static async Task ListenLoop(HttpListener listener, string baseUrl, Action<string>? onWindowCommand = null)
     {
-        string baseDir = AppContext.BaseDirectory;
-        string webRoot = Path.Combine(baseDir, "web");
-        if (!Directory.Exists(webRoot))
-        {
-            string macAppWeb = Path.GetFullPath(Path.Combine(baseDir, "..", "Resources", "web"));
-            if (Directory.Exists(macAppWeb)) webRoot = macAppWeb;
-        }
-        if (!Directory.Exists(webRoot))
-        {
-            string devWeb = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "web"));
-            if (Directory.Exists(devWeb)) webRoot = devWeb;
-        }
+        string webRoot = UpdateService.GetEffectiveWebFolder();
 
         while (listener.IsListening)
         {

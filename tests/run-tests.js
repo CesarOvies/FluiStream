@@ -8334,6 +8334,70 @@ await test('Updater Windows atômico deve usar retry/rename-aside/cleanup e prun
   assert.match(sliceMethod(appJs, 'async checkAppUpdates('), /this\.pruneObsoleteUpdateNotifications\(\);/);
 });
 
+await test('Lightweight Web Hot-Update deve expor assets web patch, Safety Gate SHA-256, rollback .bak_ e sincronia js/version.js', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+  // 1. selectReleaseAssets deve parsear webPatchDownloadUrl, webPatchAssetName e webManifestUrl
+  const selected = selectReleaseAssets([
+    { name: 'FluiStream-v1.3.0-win-x64.zip', browser_download_url: 'https://example.com/win.zip' },
+    { name: 'FluiStream-v1.3.0-osx-arm64.dmg', browser_download_url: 'https://example.com/mac.dmg' },
+    { name: 'FluiStream-v1.3.0-android.apk', browser_download_url: 'https://example.com/app.apk' },
+    { name: 'FluiStream-v1.3.0-web-patch.zip', browser_download_url: 'https://example.com/web-patch.zip' },
+    { name: 'web-manifest.json', browser_download_url: 'https://example.com/web-manifest.json' },
+    { name: 'SHA256SUMS.txt', browser_download_url: 'https://example.com/SHA256SUMS.txt' }
+  ]);
+  assert.equal(selected.winDownloadUrl, 'https://example.com/win.zip');
+  assert.equal(selected.macDmgDownloadUrl, 'https://example.com/mac.dmg');
+  assert.equal(selected.apkDownloadUrl, 'https://example.com/app.apk');
+  assert.equal(selected.sha256SumsUrl, 'https://example.com/SHA256SUMS.txt');
+  assert.equal(selected.webPatchDownloadUrl, 'https://example.com/web-patch.zip');
+  assert.equal(selected.webPatchAssetName, 'FluiStream-v1.3.0-web-patch.zip');
+  assert.equal(selected.webManifestUrl, 'https://example.com/web-manifest.json');
+
+  // 2. UpdateService.cs: APIs, verificação SHA-256, Safety Gate (index.html + js/version.js) e rollback .bak_
+  const updateCs = readFileSync(resolve(rootDir, 'src/desktop/UpdateService.cs'), 'utf8');
+  for (const fn of [
+    'GetHostVersion',
+    'GetEffectiveWebFolder',
+    'GetEffectiveAppVersion',
+    'CanUseWebPatch',
+    'IsWebPatchUrl',
+    'ApplyWebPatch'
+  ]) {
+    assert.ok(updateCs.includes(fn), `UpdateService.cs deve definir ${fn}`);
+  }
+  assert.match(updateCs, /ComputeFileSha256\(fullArchivePath\)/);
+  assert.match(updateCs, /Path\.Combine\(payloadDir,\s*"index\.html"\)/);
+  assert.match(updateCs, /Path\.Combine\(payloadDir,\s*"js",\s*"version\.js"\)/);
+  assert.match(updateCs, /\.bak_/);
+
+  // 3. MainForm.cs & CrossPlatformHost.cs
+  const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+  for (const sym of ['GetEffectiveWebFolder', 'GetEffectiveAppVersion', 'ApplyWebPatch', 'ApplyLiveWebFolderAndReload']) {
+    assert.ok(mainFormCs.includes(sym), `MainForm.cs deve usar ${sym}`);
+  }
+  const crossHostCs = readFileSync(resolve(rootDir, 'src/desktop/CrossPlatformHost.cs'), 'utf8');
+  for (const sym of ['GetEffectiveAppVersion', 'GetEffectiveWebFolder']) {
+    assert.ok(crossHostCs.includes(sym), `CrossPlatformHost.cs deve usar ${sym}`);
+  }
+
+  // 4. build-all.ps1 & release.yml
+  const buildPs1 = readFileSync(resolve(rootDir, 'build-all.ps1'), 'utf8');
+  assert.ok(buildPs1.includes('FluiStream-v$Version-web-patch.zip'), 'build-all.ps1 deve gerar web-patch.zip');
+  assert.ok(buildPs1.includes('web-manifest.json'), 'build-all.ps1 deve gerar web-manifest.json');
+  const releaseYml = readFileSync(resolve(rootDir, '.github/workflows/release.yml'), 'utf8');
+  assert.ok(releaseYml.includes('min_host_version'), 'release.yml deve expor min_host_version');
+  assert.ok(releaseYml.includes('-MinHostVersion'), 'release.yml deve passar -MinHostVersion');
+
+  // 5. Sincronia SHA-256 de js/version.js entre src/web e Android assets
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+  assert.equal(
+    sha256(resolve(rootDir, 'src/android/app/src/main/assets/web/js/version.js')),
+    sha256(resolve(rootDir, 'src/web/js/version.js')),
+    'SHA-256 divergente para js/version.js'
+  );
+});
+
 console.log(`\n========================================`);
 console.log(`Resultados dos Testes: ${passedTests}/${totalTests} passaram.`);
 console.log(`========================================\n`);

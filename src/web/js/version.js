@@ -40,9 +40,12 @@ export function selectReleaseAssets(assets) {
   let apkDownloadUrl = null;
   let apkAssetName = null;
   let sha256SumsUrl = null;
+  let webPatchDownloadUrl = null;
+  let webPatchAssetName = null;
+  let webManifestUrl = null;
 
   if (!Array.isArray(assets)) {
-    return { winDownloadUrl, macDmgDownloadUrl, macDmgAssetName, apkDownloadUrl, apkAssetName, sha256SumsUrl };
+    return { winDownloadUrl, macDmgDownloadUrl, macDmgAssetName, apkDownloadUrl, apkAssetName, sha256SumsUrl, webPatchDownloadUrl, webPatchAssetName, webManifestUrl };
   }
 
   for (const a of assets) {
@@ -53,6 +56,11 @@ export function selectReleaseAssets(assets) {
     const lower = name.toLowerCase();
     if (name.toUpperCase() === 'SHA256SUMS.TXT') {
       sha256SumsUrl = url;
+    } else if (lower === 'web-manifest.json') {
+      webManifestUrl = url;
+    } else if (lower.endsWith('-web-patch.zip')) {
+      webPatchDownloadUrl = url;
+      webPatchAssetName = name;
     } else if (!winDownloadUrl && lower.endsWith('.zip') && lower.includes('win-x64')) {
       winDownloadUrl = url;
     } else if (lower.endsWith('.dmg')) {
@@ -68,7 +76,7 @@ export function selectReleaseAssets(assets) {
     }
   }
 
-  return { winDownloadUrl, macDmgDownloadUrl, macDmgAssetName, apkDownloadUrl, apkAssetName, sha256SumsUrl };
+  return { winDownloadUrl, macDmgDownloadUrl, macDmgAssetName, apkDownloadUrl, apkAssetName, sha256SumsUrl, webPatchDownloadUrl, webPatchAssetName, webManifestUrl };
 }
 
 export function getCurrentVersion() {
@@ -107,7 +115,7 @@ export async function checkForUpdate(currentVer) {
     const data = await response.json();
     const latestTag = data.tag_name || '';
     const available = isNewerVersion(latestTag, resolvedCurrentVer);
-    const { winDownloadUrl, macDmgDownloadUrl, macDmgAssetName, apkDownloadUrl, apkAssetName, sha256SumsUrl } = selectReleaseAssets(data.assets);
+    const { winDownloadUrl, macDmgDownloadUrl, macDmgAssetName, apkDownloadUrl, apkAssetName, sha256SumsUrl, webPatchDownloadUrl, webPatchAssetName, webManifestUrl } = selectReleaseAssets(data.assets);
 
     return {
       available,
@@ -121,7 +129,10 @@ export async function checkForUpdate(currentVer) {
       macDmgAssetName,
       apkDownloadUrl,
       apkAssetName,
-      sha256SumsUrl
+      sha256SumsUrl,
+      webPatchDownloadUrl,
+      webPatchAssetName,
+      webManifestUrl
     };
   } catch (err) {
     // Falha silenciosa em offline ou bloqueio de rede
