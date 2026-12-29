@@ -239,7 +239,7 @@ class MainActivity : AppCompatActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
-        targetWebView.setBackgroundColor(Color.parseColor("#06101E"))
+        targetWebView.setBackgroundColor(Color.parseColor("#0B0F1A"))
         targetWebView.isFocusable = true
         targetWebView.isFocusableInTouchMode = true
         targetWebView.setInitialScale(0)
