@@ -328,7 +328,7 @@ public partial class MainForm : Form
 
             // Inicia proxy HTTP user-space local (127.0.0.1) e injeta headers IPTV no WebView2
             StartLocalStreamProxy();
-            string hostVer = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
+            string hostVer = UpdateService.GetEffectiveAppVersion();
             string proxyScript = !string.IsNullOrEmpty(_localProxyBaseUrl)
                 ? $"window.__fluiLocalProxyUrl = {System.Text.Json.JsonSerializer.Serialize(_localProxyBaseUrl)}; "
                 : "";
@@ -370,18 +370,7 @@ public partial class MainForm : Form
             };
 
             // Mapeamento virtual para a pasta web local
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string webFolder = Path.Combine(baseDir, "web");
-
-            if (!Directory.Exists(webFolder))
-            {
-                // Fallback para desenvolvimento
-                string projectRoot = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "web"));
-                if (Directory.Exists(projectRoot))
-                {
-                    webFolder = projectRoot;
-                }
-            }
+            string webFolder = UpdateService.GetEffectiveWebFolder();
 
             if (Directory.Exists(webFolder))
             {
@@ -413,6 +402,12 @@ public partial class MainForm : Form
                             string? version = doc.RootElement.TryGetProperty("version", out var verEl) ? verEl.GetString() : null;
                             if (!string.IsNullOrEmpty(downloadUrl))
                             {
+                                if (_pendingHostUpdate.HasValue &&
+                                    UpdateService.IsWebPatchUrl(_pendingHostUpdate.Value.DownloadUrl) &&
+                                    string.Equals(_pendingHostUpdate.Value.Version?.TrimStart('v', 'V'), version?.TrimStart('v', 'V'), StringComparison.OrdinalIgnoreCase))
+                                {
+                                    downloadUrl = _pendingHostUpdate.Value.DownloadUrl;
+                                }
                                 BeginInvoke(() => ShowUpdatePrompt(version, downloadUrl, null));
                             }
                         }
@@ -745,9 +740,29 @@ public partial class MainForm : Form
         _ = _webView.CoreWebView2.ExecuteScriptAsync($"window.fluiStreamApp?.notifyHostUpdateAvailable({verJson}, {urlJson}, {notesJson});");
     }
 
+    private async void ApplyLiveWebFolderAndReload(string newWebFolder)
+    {
+        if (_webView?.CoreWebView2 == null || !Directory.Exists(newWebFolder)) return;
+        _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+            "app.fluistream.local",
+            newWebFolder,
+            CoreWebView2HostResourceAccessKind.Allow
+        );
+        string effVer = UpdateService.GetEffectiveAppVersion();
+        string proxyScript = !string.IsNullOrEmpty(_localProxyBaseUrl)
+            ? $"window.__fluiLocalProxyUrl = {System.Text.Json.JsonSerializer.Serialize(_localProxyBaseUrl)}; "
+            : "";
+        await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+            $"{proxyScript}window.__fluiAppVersion = {System.Text.Json.JsonSerializer.Serialize(effVer)}; window.__fluiHostPlatform = \"windows\";"
+        );
+        _pendingHostUpdate = null;
+        _webView.CoreWebView2.Navigate("http://app.fluistream.local/index.html");
+    }
+
     private void ShowUpdatePrompt(string? newVersion, string downloadUrl, string? releaseNotes)
     {
-        string currentVer = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+        string currentVer = UpdateService.GetEffectiveAppVersion();
+        bool isWebPatch = UpdateService.IsWebPatchUrl(downloadUrl);
 
         using var promptForm = new Form
         {
@@ -815,7 +830,7 @@ public partial class MainForm : Form
 
         var btnUpdate = new Button
         {
-            Text = LocalizationService.Get("BtnUpdate"),
+            Text = LocalizationService.Get(isWebPatch ? "BtnUpdateFast" : "BtnUpdate"),
             BackColor = Color.FromArgb(16, 185, 129), // #10B981 Emerald
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat,
@@ -849,7 +864,7 @@ public partial class MainForm : Form
             progressBar.Visible = true;
             lblStatus.Text = string.Format(LocalizationService.Get("UpdateDownloading"), 0);
 
-            string tempZip = Path.Combine(Path.GetTempPath(), "FluiStream_Update.zip");
+            string tempZip = Path.Combine(Path.GetTempPath(), isWebPatch ? "FluiStream_WebPatch.zip" : "FluiStream_Update.zip");
             var progress = new Progress<int>(pct =>
             {
                 progressBar.Value = pct;
@@ -859,6 +874,15 @@ public partial class MainForm : Form
             try
             {
                 await UpdateService.DownloadUpdateAsync(downloadUrl, tempZip, progress);
+                if (isWebPatch)
+                {
+                    lblStatus.Text = LocalizationService.Get("UpdateApplyingWebPatch");
+                    string newWebDir = UpdateService.ApplyWebPatch(tempZip);
+                    try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
+                    ApplyLiveWebFolderAndReload(newWebDir);
+                    promptForm.Close();
+                    return;
+                }
                 lblStatus.Text = LocalizationService.Get("UpdateApplying");
                 await Task.Delay(400);
                 try { _vlcPlayer?.Stop(); } catch { }

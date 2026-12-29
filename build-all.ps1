@@ -4,11 +4,16 @@
 param (
     [string]$Configuration = "Release",
     [string]$Version = "1.2.0",
+    [string]$MinHostVersion = "",
     [switch]$IncludeInternalWeb
 )
 
 $ErrorActionPreference = "Stop"
 $Version = $Version.Trim().TrimStart('v', 'V')
+$MinHostVersion = $MinHostVersion.Trim().TrimStart('v', 'V')
+if ([string]::IsNullOrWhiteSpace($MinHostVersion)) {
+    $MinHostVersion = $Version
+}
 
 function Update-PackagedWebVersion {
     param (
@@ -160,6 +165,26 @@ Remove-Item -Path $winOut -Recurse -Force
 Remove-Item -Path $linuxOut -Recurse -Force
 Remove-Item -Path $linuxArmOut -Recurse -Force
 Remove-Item -Path $osxOut -Recurse -Force
+
+# 4.5. Gerar pacote leve Web Hot-Update (~200 KB) + web-manifest.json
+$webPatchName = "FluiStream-v$Version-web-patch.zip"
+$webPatchStage = Join-Path $dist "web-patch-stage"
+if (Test-Path $webPatchStage) { Remove-Item -Path $webPatchStage -Recurse -Force }
+New-Item -ItemType Directory -Path $webPatchStage | Out-Null
+Write-Host "--> Gerando pacote leve Web Hot-Update: $webPatchName..." -ForegroundColor Yellow
+Copy-Item -Path "$webDir\*" -Destination $webPatchStage -Recurse -Force
+Update-PackagedWebVersion -WebPath $webPatchStage -Ver $Version
+$webPatchZip = Join-Path $dist $webPatchName
+Compress-Archive -Path "$webPatchStage\*" -DestinationPath $webPatchZip -Force
+Remove-Item -Path $webPatchStage -Recurse -Force
+
+$utf8NoBomManifest = [System.Text.UTF8Encoding]::new($false)
+$webManifest = [ordered]@{
+    version        = $Version
+    minHostVersion = $MinHostVersion
+    webPatchAsset  = $webPatchName
+} | ConvertTo-Json -Depth 3
+[System.IO.File]::WriteAllText((Join-Path $dist "web-manifest.json"), $webManifest, $utf8NoBomManifest)
 
 # 5. Gerar Hashes Criptográficos SHA-256 e SHA-512
 Write-Host "--> Gerando Hashes SHA-256 e SHA-512..." -ForegroundColor Yellow
