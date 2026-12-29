@@ -81,6 +81,8 @@ class FluiStreamApp {
     this._syncingProfileIds = new Set();
     this._loadedProfileId = null;
     this._loadedEpgProfileId = null;
+    this._loadedEpgUpdatedAt = 0;
+    this._epgRefreshPromises = new Map();
     this._preloadActiveProfilePromise = null;
     this._activeUpdateToastInfo = null;
     this._pendingUpdateToastInfo = null;
@@ -2795,6 +2797,7 @@ class FluiStreamApp {
       '.player-meta-bar button',
       '.player-meta-bar select',
       '.player-epg-tab-btn',
+      '.epg-timeline-nav-btn',
       '.player-epg-extended-item',
       '.epg-prog-chip',
       '.player-controls-bar button',
@@ -2878,7 +2881,9 @@ class FluiStreamApp {
       return el.getBoundingClientRect();
     };
 
+    const isAndroidInline = Boolean(typeof window !== 'undefined' && window.androidBridge) && !this.isPlayerFullscreen?.();
     const candidates = rawElements.filter(el => {
+      if (isAndroidInline && el.id === 'btn-player-tools') return false;
       if (el.disabled || el.closest('.hidden, [hidden], [inert]')) return false;
       const closedDetails = el.closest('details:not([open])');
       if (closedDetails && !el.closest('summary')) return false;
@@ -2888,6 +2893,18 @@ class FluiStreamApp {
     if (candidates.length === 0) return false;
 
     const current = document.activeElement;
+    if (!isScopedOverlay && direction === 'ArrowRight' && current?.closest?.('.split-sidebar') && !current.closest?.('.split-pane-shell.catalog-maximized') && current.matches?.('.sidebar-item-row, .sidebar-cat-btn')) {
+      const playerSection = this.dom?.playerSection || document.getElementById?.('player-section');
+      if (playerSection && !playerSection.classList?.contains('hidden')) {
+        const playerTarget = candidates.find(el => el.closest?.('.player-meta-bar'))
+          || candidates.find(el => el.closest?.('.player-section'));
+        if (playerTarget && typeof playerTarget.focus === 'function') {
+          playerTarget.focus({ preventScroll: false });
+          playerTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+          return true;
+        }
+      }
+    }
     if (!isScopedOverlay && (direction === 'ArrowRight' || direction === 'ArrowLeft') && current?.classList?.contains('player-epg-extended-item')) {
       const timelineList = current.closest?.('.player-epg-extended-list.is-channel-timeline');
       if (timelineList) {
@@ -2934,10 +2951,18 @@ class FluiStreamApp {
       return 1;
     };
     const curZone = getModalZone(current);
+    const curInMainPane = !isScopedOverlay && Boolean(current.closest?.('.split-main-pane'));
+    const curInSidebar = !isScopedOverlay && Boolean(current.closest?.('.split-sidebar'));
 
     let validCandidates = [];
     for (const el of candidates) {
       if (el === current) continue;
+      if (isVertical && curInMainPane && el.closest?.('.split-sidebar')) continue;
+      if (isVertical && curInSidebar && el.closest?.('.split-main-pane')) continue;
+      if (!isVertical && curInMainPane) {
+        if (current.closest?.('.player-meta-bar') && el.closest?.('.player-epg-card')) continue;
+        if (current.closest?.('.epg-card-header') && el.closest?.('.player-epg-extended-list, .player-section')) continue;
+      }
       const isParentChildBento = (current.classList.contains('bento-card') && el.classList.contains('btn-bento-refresh') && current.contains(el))
         || (el.classList.contains('bento-card') && current.classList.contains('btn-bento-refresh') && el.contains(current));
 
@@ -3020,7 +3045,7 @@ class FluiStreamApp {
       for (const c of validCandidates) {
         const primary = Math.max(0, c.edgeGap);
         const overlapPenalty = c.edgeGap < -4 ? 400 : 0;
-        const rowSkipPenalty = (isModalOpen && isVertical && primary > minPrimaryGap + 24) ? 1000 : 0;
+        const rowSkipPenalty = ((isModalOpen || curInMainPane) && isVertical && primary > minPrimaryGap + 36) ? 1000 : 0;
         const score = primary + c.perpGap * 2.5 + c.centerDrift * 0.15 + overlapPenalty + rowSkipPenalty;
         if (score < bestScore) {
           bestScore = score;
@@ -3039,10 +3064,22 @@ class FluiStreamApp {
       this.maybeAutoLoadMoreForElement?.(best);
       return true;
     }
-    // Widescreen 2-col fallback: allow ArrowRight from player section into EPG card, and ArrowLeft back to player/sidebar
+    // Widescreen 2-col fallback: allow ArrowRight from sidebar/player section, and ArrowLeft back to sidebar
     if (!isScopedOverlay && (direction === 'ArrowRight' || direction === 'ArrowLeft')) {
       const epgCard = this.dom?.playerEpgCard;
       const inEpgCard = Boolean(epgCard && !epgCard.classList.contains('hidden') && epgCard.contains?.(current));
+      if (direction === 'ArrowRight' && current.closest?.('.split-sidebar') && !current.closest?.('.split-pane-shell.catalog-maximized')) {
+        const playerSection = this.dom?.playerSection || document.getElementById?.('player-section');
+        if (playerSection && !playerSection.classList?.contains('hidden')) {
+          const playerTarget = candidates.find(el => el.closest?.('.player-meta-bar'))
+            || candidates.find(el => el.closest?.('.player-section'));
+          if (playerTarget && typeof playerTarget.focus === 'function') {
+            playerTarget.focus({ preventScroll: false });
+            playerTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            return true;
+          }
+        }
+      }
       if (direction === 'ArrowRight' && !inEpgCard && current.closest?.('.player-section') && epgCard && !epgCard.classList.contains('hidden')) {
         const epgTarget = candidates.find(el => epgCard.contains?.(el) && el.matches?.('.player-epg-tab-btn.active'))
           || candidates.find(el => epgCard.contains?.(el));
@@ -3052,10 +3089,11 @@ class FluiStreamApp {
           return true;
         }
       }
-      if (direction === 'ArrowLeft' && inEpgCard) {
-        const backTarget = candidates.find(el => el.closest?.('.player-meta-bar'))
-          || candidates.find(el => el.matches?.('.sidebar-item-row.playing'))
-          || candidates.find(el => el.matches?.('.sidebar-item-row'));
+      if (direction === 'ArrowLeft' && (inEpgCard || current.closest?.('.player-section'))) {
+        const backTarget = candidates.find(el => el.matches?.('.sidebar-item-row.playing'))
+          || candidates.find(el => el.matches?.('.sidebar-item-row'))
+          || candidates.find(el => el.matches?.('.sidebar-cat-btn'))
+          || candidates.find(el => el.closest?.('.split-sidebar'));
         if (backTarget && typeof backTarget.focus === 'function') {
           backTarget.focus({ preventScroll: false });
           backTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -3281,6 +3319,17 @@ class FluiStreamApp {
     }
 
     this.navigateToScreen('browse');
+    if (viewType === ItemType.LIVE) {
+      const activeProf = storage.getActiveProfile();
+      const hasUsable = activeProf && this._loadedEpgProfileId === activeProf.id && (
+        typeof this.epg.hasActiveOrUpcomingPrograms === 'function'
+          ? this.epg.hasActiveOrUpcomingPrograms()
+          : this.epg.programmes.size > 0
+      );
+      if (activeProf && !hasUsable) {
+        this.ensureProfileEpgLoaded(activeProf, { background: true, waitMs: 0 }).catch(() => {});
+      }
+    }
   }
 
   syncBrowseViewLayout() {
@@ -4661,6 +4710,7 @@ class FluiStreamApp {
     const rawSources = storage.getEpgSources(targetId);
     const useEmbedded = prof?.useEmbeddedEpg !== false;
     const embeddedUrl = String(prof?.embeddedEpgUrl || (useEmbedded ? (this.playlist?.epgUrl || '') : '') || '').trim();
+    const profileEpgUrl = String(prof?.epgUrl || prof?.externalEpgUrl || '').trim();
     const sources = (Array.isArray(rawSources) ? rawSources : [])
       .filter(s => s && typeof s.url === 'string' && s.url.trim())
       .map(s => ({
@@ -4671,7 +4721,16 @@ class FluiStreamApp {
         isEmbedded: Boolean(s.isEmbedded || (embeddedUrl && s.url.trim() === embeddedUrl))
       }));
 
-    if (useEmbedded && embeddedUrl && !sources.some(s => s.url === embeddedUrl)) {
+    if (sources.length === 0 && profileEpgUrl && !(embeddedUrl && profileEpgUrl === embeddedUrl && !useEmbedded)) {
+      sources.push({
+        url: profileEpgUrl,
+        enabled: true,
+        status: this.epg.channels.size > 0 ? 'active' : 'pending',
+        channels: this.epg.channels.size || 0,
+        isEmbedded: Boolean(embeddedUrl && profileEpgUrl === embeddedUrl)
+      });
+      storage.saveEpgSources(sources, targetId);
+    } else if (useEmbedded && embeddedUrl && !sources.some(s => s.url === embeddedUrl)) {
       const embeddedEntry = {
         url: embeddedUrl,
         enabled: true,
@@ -4862,74 +4921,141 @@ class FluiStreamApp {
     this.renderEpgSources();
   }
 
+  _refreshVisibleSidebarLiveEpg() {
+    if (this.activeScreen !== 'browse' || this.sidebarDrillMode !== 'items' || this._isSeriesGroupingActive?.()) return;
+    const container = this.dom?.sidebarCategoryList;
+    if (!container || typeof container.querySelectorAll !== 'function') return;
+    const rows = container.querySelectorAll('.sidebar-item-row[data-item-type="live"]');
+    if (!rows || rows.length === 0) return;
+
+    const itemById = new Map();
+    const list = Array.isArray(this.currentFilteredItems) ? this.currentFilteredItems : [];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (it && it.type === ItemType.LIVE) {
+        itemById.set(String(it.id), it);
+      }
+    }
+
+    rows.forEach(row => {
+      const item = itemById.get(String(row.getAttribute('data-id')));
+      if (!item) return;
+      const subEl = row.querySelector?.('.sidebar-item-sub');
+      if (!subEl) return;
+      const curProg = this.epg.getCurrentProgram(item.tvgId, item.name);
+      subEl.textContent = curProg?.title || item.group || '';
+    });
+  }
+
+  _applyEpgUpdateToUi() {
+    this._lastExtendedEpgSig = '';
+    this.updateCurrentEpgDisplay?.();
+    if (this.dom?.homeEpgSub) {
+      const epgProgs = Array.from(this.epg.programmes.values()).reduce((a, b) => a + b.length, 0);
+      this.dom.homeEpgSub.textContent = epgProgs > 0 ? `${this.epg.channels.size} ch • ${epgProgs} prog` : 'XMLTV';
+    }
+    this._refreshVisibleSidebarLiveEpg();
+    if (this.activeScreen === 'epg') {
+      this.renderEpgSources?.();
+      this.renderEpgTimeline?.();
+    }
+  }
+
   async refreshAllEpgSources(opts = null) {
     const background = Boolean(opts?.background);
     const profId = opts?.profileId || storage.getActiveProfileId() || 'default';
-    const sources = this.getResolvedEpgSources(profId);
-    const isActiveProfile = profId === (storage.getActiveProfileId() || 'default');
-    let loadedFirst = false;
+    if (!this._epgRefreshPromises) this._epgRefreshPromises = new Map();
+    const inFlight = this._epgRefreshPromises.get(profId);
+    if (inFlight && background) return inFlight;
 
-    for (const src of sources) {
-      if (src.enabled === false) {
-        src.status = 'disabled';
-        src.channels = 0;
-        continue;
-      }
-      if (loadedFirst) {
-        src.status = 'standby';
-        src.channels = 0;
-        continue;
-      }
-      try {
-        const xml = await fetchRemoteText(src.url);
-        if (xml && xml.includes('<tv')) {
-          const tempParser = new EPGParser();
-          tempParser.parse(xml);
-          if (tempParser.channels.size > 0) {
-            src.status = 'active';
-            src.channels = tempParser.channels.size;
-            loadedFirst = true;
-            await storage.saveEpg(xml, profId);
-            if (isActiveProfile) {
-              this.epg.parse(xml);
-              this._loadedEpgProfileId = profId;
+    const task = (async () => {
+      const sources = this.getResolvedEpgSources(profId);
+      const isActiveProfile = profId === (storage.getActiveProfileId() || 'default');
+      let loadedFirst = false;
+
+      for (const src of sources) {
+        if (src.enabled === false) {
+          src.status = 'disabled';
+          src.channels = 0;
+          continue;
+        }
+        if (loadedFirst) {
+          src.status = 'standby';
+          src.channels = 0;
+          continue;
+        }
+        try {
+          const xml = await fetchRemoteText(src.url);
+          if (xml && xml.includes('<tv')) {
+            const tempParser = new EPGParser();
+            tempParser.parse(xml);
+            if (tempParser.channels.size > 0) {
+              src.status = 'active';
+              src.channels = tempParser.channels.size;
+              loadedFirst = true;
+              await storage.saveEpg(xml, profId);
+              if (isActiveProfile) {
+                this.epg.parse(xml);
+                this._loadedEpgProfileId = profId;
+                this._loadedEpgUpdatedAt = Date.now();
+              }
+            } else {
+              src.status = 'failed';
+              src.channels = 0;
             }
           } else {
             src.status = 'failed';
             src.channels = 0;
           }
-        } else {
+        } catch {
           src.status = 'failed';
           src.channels = 0;
         }
-      } catch {
-        src.status = 'failed';
-        src.channels = 0;
       }
-    }
 
-    this._epgRankingDirty = false;
-    storage.saveEpgSources(sources, profId);
+      this._epgRankingDirty = false;
+      storage.saveEpgSources(sources, profId);
 
-    if (loadedFirst) {
-      if (isActiveProfile) {
-        this.updateCurrentEpgDisplay();
-        if (!background) {
-          this.addAppNotification('success', i18n.get('notifEpgLoaded'), i18n.get('epgChannelsFound', { count: this.epg.channels.size }));
+      if (loadedFirst) {
+        if (isActiveProfile) {
+          this._lastExtendedEpgSig = '';
+          if (typeof this._applyEpgUpdateToUi === 'function') this._applyEpgUpdateToUi();
+          else this.updateCurrentEpgDisplay();
+          if (!background) {
+            this.addAppNotification('success', i18n.get('notifEpgLoaded'), i18n.get('epgChannelsFound', { count: this.epg.channels.size }));
+          }
         }
-      }
-    } else {
-      await storage.saveEpg('', profId);
-      if (isActiveProfile) {
-        this.epg.parse('');
-        this.updateCurrentEpgDisplay();
-        if (!background && sources.some(s => s.enabled !== false)) {
+      } else {
+        const hasEnabledSources = sources.some(s => s.enabled !== false);
+        const hasUsableEpg = isActiveProfile && this._loadedEpgProfileId === profId && (
+          typeof this.epg.hasActiveOrUpcomingPrograms === 'function'
+            ? this.epg.hasActiveOrUpcomingPrograms()
+            : this.epg.programmes.size > 0
+        );
+        if (!hasEnabledSources || !hasUsableEpg) {
+          await storage.saveEpg('', profId);
+          if (isActiveProfile) {
+            this.epg.parse('');
+            this._lastExtendedEpgSig = '';
+            if (typeof this._applyEpgUpdateToUi === 'function') this._applyEpgUpdateToUi();
+            else this.updateCurrentEpgDisplay();
+          }
+        }
+        if (isActiveProfile && !background && hasEnabledSources) {
           this.addAppNotification('error', i18n.get('notifEpgFailed'), '');
         }
       }
-    }
-    this.renderEpgSources();
-    this.renderEpgTimeline();
+      this.renderEpgSources();
+      this.renderEpgTimeline();
+    })();
+
+    this._epgRefreshPromises.set(profId, task);
+    task.finally(() => {
+      if (this._epgRefreshPromises.get(profId) === task) {
+        this._epgRefreshPromises.delete(profId);
+      }
+    });
+    return task;
   }
 
   _collectLiveEpgRows(query = '', upcomingLimit = 24) {
@@ -6097,16 +6223,75 @@ class FluiStreamApp {
       }
 
       if (this._loadedEpgProfileId !== activeProfile.id) {
-        const rawEpg = await storage.loadEpg(activeProfile.id);
-        if (rawEpg) {
-          this.epg.parse(rawEpg);
-          this.updateCurrentEpgDisplay();
-          this._loadedEpgProfileId = activeProfile.id;
+        const rec = typeof storage.loadEpgRecord === 'function'
+          ? await storage.loadEpgRecord(activeProfile.id)
+          : { xml: await storage.loadEpg(activeProfile.id), updatedAt: 0 };
+        if (rec?.xml) {
+          this.epg.parse(rec.xml);
+          const hasUsable = typeof this.epg.hasActiveOrUpcomingPrograms === 'function'
+            ? this.epg.hasActiveOrUpcomingPrograms()
+            : this.epg.programmes.size > 0;
+          if (hasUsable) {
+            this._loadedEpgProfileId = activeProfile.id;
+            this._loadedEpgUpdatedAt = Number(rec.updatedAt) || 0;
+            this._applyEpgUpdateToUi?.();
+          }
         }
       }
     } catch (err) {
       console.warn('[PreloadCache] Failed to preload last active profile cache:', err);
     }
+  }
+
+  async ensureProfileEpgLoaded(prof, { background = true, forceRefresh = false, waitMs = 0 } = {}) {
+    if (!prof?.id) return false;
+    const EPG_STALE_MS = 6 * 3600 * 1000;
+    const hasUsableInMemory = () => this._loadedEpgProfileId === prof.id && (
+      typeof this.epg.hasActiveOrUpcomingPrograms === 'function'
+        ? this.epg.hasActiveOrUpcomingPrograms()
+        : this.epg.programmes.size > 0
+    );
+
+    if (!hasUsableInMemory()) {
+      const rec = typeof storage.loadEpgRecord === 'function'
+        ? await storage.loadEpgRecord(prof.id)
+        : { xml: await storage.loadEpg(prof.id), updatedAt: 0 };
+      if (rec?.xml) {
+        this.epg.parse(rec.xml);
+        const hasUsableCache = typeof this.epg.hasActiveOrUpcomingPrograms === 'function'
+          ? this.epg.hasActiveOrUpcomingPrograms()
+          : this.epg.programmes.size > 0;
+        if (hasUsableCache) {
+          this._loadedEpgProfileId = prof.id;
+          this._loadedEpgUpdatedAt = Number(rec.updatedAt) || 0;
+          this._applyEpgUpdateToUi?.();
+        }
+      }
+    }
+
+    const usableNow = hasUsableInMemory();
+    const isCacheOld = usableNow && this._loadedEpgUpdatedAt > 0 && (Date.now() - this._loadedEpgUpdatedAt) >= EPG_STALE_MS;
+    const sources = this.getResolvedEpgSources(prof.id);
+    const hasEnabledSources = sources.some(s => s.enabled !== false);
+
+    if (!hasEnabledSources) {
+      if (!usableNow) {
+        this.epg.parse('');
+        this._loadedEpgProfileId = prof.id;
+        this._applyEpgUpdateToUi?.();
+      }
+      return usableNow;
+    }
+
+    if (!usableNow || forceRefresh || isCacheOld) {
+      const syncPromise = this.refreshAllEpgSources({ background, profileId: prof.id }).catch(() => {});
+      if (!usableNow && waitMs > 0) {
+        await Promise.race([syncPromise, this._loadingTick(waitMs)]);
+      }
+      return hasUsableInMemory();
+    }
+
+    return true;
   }
 
   openOnboardingModal() {
@@ -6454,13 +6639,14 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       await storage.saveEpg(embeddedXmltv, profile.id);
       if (!background || isStillActive) {
         this.epg.parse(embeddedXmltv);
-        this.updateCurrentEpgDisplay();
         this._loadedEpgProfileId = profile.id;
+        this._loadedEpgUpdatedAt = Date.now();
+        this._applyEpgUpdateToUi?.();
       }
-    } else if (existingSources.some(s => s.enabled !== false)) {
+    } else if (!options?.deferEpgSync && this.getResolvedEpgSources(profile.id).some(s => s.enabled !== false)) {
       setTimeout(() => {
         this.refreshAllEpgSources({ background, profileId: profile.id });
-      }, 1200);
+      }, 300);
     }
 
     if (!background) {
@@ -6480,8 +6666,9 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
         await storage.saveEpg(xml, targetProfileId);
         if (!background || targetProfileId === storage.getActiveProfileId()) {
           this.epg.parse(xml);
-          this.updateCurrentEpgDisplay();
           this._loadedEpgProfileId = targetProfileId;
+          this._loadedEpgUpdatedAt = Date.now();
+          this._applyEpgUpdateToUi?.();
           const totalProgs = Array.from(this.epg.programmes.values()).reduce((acc, p) => acc + p.length, 0);
           if (this.dom.epgStatusBadge) this.dom.epgStatusBadge.textContent = `EPG: ${totalProgs} progs`;
           if (!background) {
@@ -6696,6 +6883,8 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
         this.playlist = { items: [], summary: { total: 0, live: 0, movies: 0, series: 0 }, name: '' };
         this._loadedProfileId = null;
         this._loadedEpgProfileId = null;
+    this._loadedEpgUpdatedAt = 0;
+    this._epgRefreshPromises = new Map();
         this.navigateToScreen('empty');
       }
     }
@@ -6825,6 +7014,8 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
               this.playlist = { items: [], summary: { total: 0, live: 0, movies: 0, series: 0 }, name: '' };
               this._loadedProfileId = null;
               this._loadedEpgProfileId = null;
+    this._loadedEpgUpdatedAt = 0;
+    this._epgRefreshPromises = new Map();
               this.navigateToScreen('empty');
             }
             this.openProfilesModal();
@@ -6910,10 +7101,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       if (prof.playerEngine === 'hls') {
         this.ensureLocalProxyStarted();
       }
-      if (this._loadedEpgProfileId !== prof.id && prof.epgUrl) {
-        this._loadedEpgProfileId = prof.id;
-        this.fetchAndParseEpg(prof.epgUrl, prof.id, { background: true }).catch(() => {});
-      }
+      this.ensureProfileEpgLoaded(prof, { background: true, waitMs: 0 }).catch(() => {});
       this.parentalUnlocked = false;
       this.navigateToScreen('home');
       return;
@@ -6956,6 +7144,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       const hasNoItems = !saved || !saved.items || saved.items.length === 0;
       const shouldReloadRemote = storage.shouldRefreshProfile(prof);
 
+      let didReloadRemote = false;
       if (isRemote && (hasNoItems || shouldReloadRemote)) {
         this.updateProfileLoadingStatus(
           hasNoItems ? (i18n.get('statusParsingM3u') || 'Baixando canais...') : (i18n.get('profileLoadingSyncing') || 'Sincronizando conteúdo...'),
@@ -6963,7 +7152,8 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
         );
         await this._loadingTick(60);
         try {
-          await this.reloadRemoteProfileData(prof, { silent: true, background: false });
+          await this.reloadRemoteProfileData(prof, { silent: true, background: false, deferEpgSync: true });
+          didReloadRemote = true;
           saved = (await storage.loadPlaylist(prof.id)) || this.playlist;
         } catch (fetchErr) {
           console.warn('[ProfileLoading] Remote reload failed, falling back to cache:', fetchErr);
@@ -6990,21 +7180,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       this.updateProfileLoadingStatus(i18n.get('profileLoadingEpg') || 'Carregando guia de programação (EPG)...', 88);
       await this._loadingTick(40);
 
-      if (this._loadedEpgProfileId !== prof.id) {
-        const rawEpg = await storage.loadEpg(prof.id);
-        if (rawEpg) {
-          this.epg.parse(rawEpg);
-          this.updateCurrentEpgDisplay();
-          this._loadedEpgProfileId = prof.id;
-        } else if (prof.epgUrl) {
-          this._loadedEpgProfileId = prof.id;
-          this.fetchAndParseEpg(prof.epgUrl, prof.id, { background: true }).catch(() => {});
-        } else {
-          this.epg.channels.clear();
-          this.epg.programmes.clear();
-          this._loadedEpgProfileId = prof.id;
-        }
-      }
+      await this.ensureProfileEpgLoaded(prof, { background: true, forceRefresh: didReloadRemote, waitMs: 4500 });
 
       this.updateProfileLoadingStatus(i18n.get('profileLoadingReady') || 'Tudo pronto!', 100);
       await this._loadingTick(150);
@@ -7286,6 +7462,7 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     if (!prof) return;
     const silent = typeof options === 'boolean' ? options : Boolean(options?.silent);
     const background = typeof options === 'object' && options !== null ? Boolean(options.background) : false;
+    const deferEpgSync = typeof options === 'object' && options !== null ? Boolean(options.deferEpgSync) : false;
     if (prof.type === 'xtream') {
       const cfg = storage.getSettings();
       const server = prof.url || prof.serverUrl || prof.xtreamServer || '';
@@ -7321,10 +7498,10 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
       const xtreamEpgUrl = xtream.getEpgUrl();
       if (xtreamEpgUrl) nextProfile.embeddedEpgUrl = xtreamEpgUrl;
       const epgUrl = nextProfile.epgUrl || (nextProfile.useEmbeddedEpg !== false ? xtreamEpgUrl : null);
-      await this.processLoadedM3u(catalogData, nextProfile.name, null, epgUrl, nextProfile, { background });
+      await this.processLoadedM3u(catalogData, nextProfile.name, null, epgUrl, nextProfile, { background, deferEpgSync });
     } else if (prof.type === 'm3u_url') {
       const m3uContent = await fetchRemoteText(prof.url || prof.m3uUrl);
-      await this.processLoadedM3u(m3uContent, prof.name, null, prof.epgUrl, prof, { background });
+      await this.processLoadedM3u(m3uContent, prof.name, null, prof.epgUrl, prof, { background, deferEpgSync });
     }
     if (!background && (!silent || this.activeScreen === 'home')) this.renderHomeHub();
   }

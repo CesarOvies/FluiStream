@@ -7738,6 +7738,404 @@ await test('EPG responsivo em telas curtas/pequenas: sem corte vertical/horizont
   assert.equal(androidAppJs, appJs, 'Asset Android js/app.js deve estar idêntico a src/web/js/app.js');
 });
 
+console.log('\n--- 41. Testes de Regressão: D-Pad Live TV (Mídia vs EPG) & EPG Auto-Load na Inicialização ---');
+
+await test('Bug 1 (Live TV D-Pad): ArrowRight foca controles da mídia, ArrowUp fica na coluna da mídia e ArrowLeft volta aos canais', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+
+  const extractMethod = (src, name) => {
+    const sig = src.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = src.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = src.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? src.length : start + sig.length + nextMatch;
+    return src.slice(start, end);
+  };
+
+  let activeEl = null;
+  const makeEl = ({ id = '', classes = [], rect, zones = [] }) => {
+    const classSet = new Set(classes);
+    const zoneSet = new Set(zones);
+    const el = {
+      id,
+      tagName: 'BUTTON',
+      disabled: false,
+      offsetWidth: rect.width,
+      classList: {
+        contains: (c) => classSet.has(c),
+        add: (c) => classSet.add(c),
+        remove: (c) => classSet.delete(c)
+      },
+      matches: (sel) => sel.split(',').map(s => s.trim()).some(part => {
+        if (part.includes(' ')) {
+          const [anc, desc] = part.split(/\s+/, 2);
+          if (!zoneSet.has(anc)) return false;
+          if (desc === 'button') return el.tagName === 'BUTTON';
+          return desc.startsWith('.') && classSet.has(desc.slice(1));
+        }
+        if (part.startsWith('#')) return `#${id}` === part;
+        const m = part.match(/^\.([^.]+)(?:\.([^.]+))?$/);
+        if (m) return classSet.has(m[1]) && (!m[2] || classSet.has(m[2]));
+        return false;
+      }),
+      closest: (sel) => sel.split(',').map(s => s.trim()).some(part => zoneSet.has(part)) ? el : null,
+      contains: (other) => other === el || (id === 'player-epg-card' && Boolean(other?.closest?.('.player-epg-card'))),
+      getBoundingClientRect: () => rect,
+      focus: () => { activeEl = el; },
+      scrollIntoView: () => {},
+      getAttribute: () => null
+    };
+    return el;
+  };
+
+  const sidebarRow = makeEl({
+    id: 'ch-playing',
+    classes: ['sidebar-item-row', 'playing'],
+    rect: { left: 20, right: 300, top: 520, bottom: 580, width: 280, height: 60 },
+    zones: ['.split-sidebar']
+  });
+  const btnInlineTools = makeEl({
+    id: 'btn-player-tools',
+    classes: ['btn-player-tools'],
+    rect: { left: 1080, right: 1180, top: 30, bottom: 64, width: 100, height: 34 },
+    zones: ['.split-main-pane', '.player-section']
+  });
+  const btnBoost = makeEl({
+    id: 'btn-meta-image-boost',
+    classes: ['btn-meta-player-action'],
+    rect: { left: 820, right: 960, top: 360, bottom: 396, width: 140, height: 36 },
+    zones: ['.split-main-pane', '.player-section', '.player-meta-bar']
+  });
+  const btnOptions = makeEl({
+    id: 'btn-meta-player-tools',
+    classes: ['btn-meta-player-action'],
+    rect: { left: 970, right: 1070, top: 360, bottom: 396, width: 100, height: 36 },
+    zones: ['.split-main-pane', '.player-section', '.player-meta-bar']
+  });
+  const btnFullscreen = makeEl({
+    id: 'btn-meta-player-fullscreen',
+    classes: ['btn-icon'],
+    rect: { left: 1080, right: 1116, top: 360, bottom: 396, width: 36, height: 36 },
+    zones: ['.split-main-pane', '.player-section', '.player-meta-bar']
+  });
+  const epgTabChannel = makeEl({
+    id: 'btn-epg-mode-channel',
+    classes: ['player-epg-tab-btn', 'active'],
+    rect: { left: 910, right: 1040, top: 430, bottom: 462, width: 130, height: 32 },
+    zones: ['.split-main-pane', '.player-epg-card', '.epg-card-header']
+  });
+  const epgCard1 = makeEl({
+    id: 'epg-card-1',
+    classes: ['player-epg-extended-item'],
+    rect: { left: 320, right: 620, top: 500, bottom: 610, width: 300, height: 110 },
+    zones: ['.split-main-pane', '.player-epg-card', '.player-epg-extended-list']
+  });
+  const playerSection = makeEl({
+    id: 'player-section',
+    classes: ['player-section'],
+    rect: { left: 320, right: 1200, top: 20, bottom: 410, width: 880, height: 390 },
+    zones: ['.split-main-pane']
+  });
+  const playerEpgCard = makeEl({
+    id: 'player-epg-card',
+    classes: ['player-epg-card'],
+    rect: { left: 320, right: 1200, top: 420, bottom: 640, width: 880, height: 220 },
+    zones: ['.split-main-pane']
+  });
+
+  const all = [sidebarRow, btnInlineTools, btnBoost, btnOptions, btnFullscreen, epgTabChannel, epgCard1];
+  const scope = {
+    contains: () => true,
+    querySelectorAll: () => all
+  };
+  const mockDoc = {
+    body: scope,
+    get activeElement() { return activeEl; },
+    getElementById: (id) => {
+      if (id === 'main-layout') return scope;
+      if (id === 'player-section') return playerSection;
+      return null;
+    },
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+
+  const makeNav = (isAndroid) => {
+    const win = isAndroid ? { androidBridge: {} } : {};
+    const Cls = runInNewContext(`(class {
+      constructor() {
+        this.dom = { playerSection, playerEpgCard };
+      }
+      _isTvNavigationMode() { return true; }
+      _isTextEntryElement() { return false; }
+      isPlayerFullscreen() { return false; }
+      maybeAutoLoadMoreForElement() {}
+      ${extractMethod(appJs, 'moveSpatialFocus')}
+    })`, { document: mockDoc, window: win, playerSection, playerEpgCard });
+    return new Cls();
+  };
+
+  const nav = makeNav(false);
+  // 1. ArrowRight do canal ativo (alinhado verticalmente com o EPG!) vai direto para a mídia (.player-meta-bar)
+  sidebarRow.focus();
+  assert.equal(nav.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(activeEl, btnBoost, 'ArrowRight na lista de canais deve ir para controles da mídia, não para o EPG');
+
+  // 2. ArrowRight percorre Boost -> Opções -> Maximizar
+  assert.equal(nav.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(activeEl, btnOptions);
+  assert.equal(nav.moveSpatialFocus('ArrowRight', false), true);
+  assert.equal(activeEl, btnFullscreen);
+
+  // 3. ArrowDown da barra da mídia desce para o EPG
+  assert.equal(nav.moveSpatialFocus('ArrowDown', false), true);
+  assert.equal(activeEl, epgTabChannel);
+
+  // 4. ArrowUp do card EPG (apenas 20px à direita do canal!) sobe para aba do EPG -> controles da mídia, NUNCA volta aos canais
+  epgCard1.focus();
+  assert.equal(nav.moveSpatialFocus('ArrowUp', false), true);
+  assert.equal(activeEl, epgTabChannel, 'ArrowUp do card EPG deve subir para a aba do EPG');
+  assert.equal(nav.moveSpatialFocus('ArrowUp', false), true);
+  assert.ok([btnBoost, btnOptions, btnFullscreen].includes(activeEl), 'ArrowUp da aba do EPG deve subir para Boost/Opções/Maximizar, nunca para os canais');
+
+  // 5. ArrowLeft da barra da mídia e da aba do EPG volta para o canal em reprodução
+  btnBoost.focus();
+  assert.equal(nav.moveSpatialFocus('ArrowLeft', false), true);
+  assert.equal(activeEl, sidebarRow);
+  epgTabChannel.focus();
+  assert.equal(nav.moveSpatialFocus('ArrowLeft', false), true);
+  assert.equal(activeEl, sidebarRow);
+
+  // 6. No Android inline (não fullscreen), #btn-player-tools atrás do ExoPlayer nativo é ignorado
+  const androidNav = makeNav(true);
+  btnFullscreen.focus();
+  assert.equal(androidNav.moveSpatialFocus('ArrowUp', false), false, 'Android inline não deve focar #btn-player-tools atrás do ExoPlayer');
+});
+
+await test('Bug 2 (EPG Startup): hasActiveOrUpcomingPrograms, saveEpg vazio, loadEpgRecord, ensureProfileEpgLoaded, dedupe e refresh de canais', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const epgJs = readFileSync(resolve(rootDir, 'src/web/js/epg-parser.js'), 'utf8');
+  const storageJs = readFileSync(resolve(rootDir, 'src/web/js/storage.js'), 'utf8');
+
+  const extractMethod = (src, name) => {
+    const sig = src.includes(`  async ${name}(`) ? `  async ${name}(` : `  ${name}(`;
+    const start = src.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado`);
+    const nextMatch = src.slice(start + sig.length).search(/\n  (?:async\s+)?[a-zA-Z0-9_]+\(/);
+    const end = nextMatch === -1 ? src.length : start + sig.length + nextMatch;
+    return src.slice(start, end);
+  };
+
+  const fmtXmltv = (ms) => {
+    const d = new Date(ms);
+    return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}${String(d.getUTCSeconds()).padStart(2, '0')} +0000`;
+  };
+  const now = Date.now();
+  const expiredXml = `<tv><channel id="c1"><display-name>Canal 1</display-name></channel><programme start="${fmtXmltv(now - 7200000)}" stop="${fmtXmltv(now - 3600000)}" channel="c1"><title>Antigo</title></programme></tv>`;
+  const freshXml = `<tv><channel id="c1"><display-name>Canal 1</display-name></channel><programme start="${fmtXmltv(now - 600000)}" stop="${fmtXmltv(now + 3600000)}" channel="c1"><title>Ao Vivo Agora</title></programme></tv>`;
+
+  // 1. EPGParser.hasActiveOrUpcomingPrograms()
+  const p = new EPGParser();
+  assert.equal(p.hasActiveOrUpcomingPrograms(new Date(now)), false);
+  p.parse(expiredXml);
+  assert.equal(p.hasActiveOrUpcomingPrograms(new Date(now)), false);
+  p.setTimeshift(2);
+  assert.equal(p.hasActiveOrUpcomingPrograms(new Date(now)), true, 'Timeshift +2h torna o programa futuro');
+  p.setTimeshift(0);
+  p.parse(freshXml);
+  assert.equal(p.hasActiveOrUpcomingPrograms(new Date(now)), true);
+
+  // 2. StorageService.saveEpg('') remove chave e loadEpgRecord retorna { xml, updatedAt }
+  const epgMap = new Map();
+  const fakeDb = {
+    transaction: () => {
+      const tx = { oncomplete: null, onerror: null };
+      tx.objectStore = () => ({
+        put: (v) => { epgMap.set(v.id, v); queueMicrotask(() => tx.oncomplete?.()); },
+        delete: (k) => { epgMap.delete(k); queueMicrotask(() => tx.oncomplete?.()); },
+        get: (k) => {
+          const req = { result: undefined, onsuccess: null, onerror: null };
+          queueMicrotask(() => { req.result = epgMap.get(k); req.onsuccess?.(); });
+          return req;
+        }
+      });
+      return tx;
+    }
+  };
+  const svc = new StorageService();
+  svc.db = fakeDb;
+  svc.initPromise = Promise.resolve(fakeDb);
+  await svc.saveEpg(freshXml, 'p_epg');
+  const rec = await svc.loadEpgRecord('p_epg');
+  assert.equal(rec.xml, freshXml);
+  assert.ok(rec.updatedAt > 0);
+  assert.equal(await svc.loadEpg('p_epg'), freshXml);
+  await svc.saveEpg('', 'p_epg');
+  assert.equal(epgMap.has('epg_p_epg'), false, 'saveEpg("") deve deletar registro antigo');
+  assert.equal(await svc.loadEpgRecord('p_epg'), null);
+
+  // 3. ensureProfileEpgLoaded com cache expirado + ranking (src #1 funciona, prof.epgUrl falha) + dedupe + preservação em falha
+  let fetchCalls = [];
+  let shouldFail = false;
+  let storedSources = [
+    { url: 'https://good.example/epg.xml', enabled: true, status: 'pending', channels: 0, isEmbedded: false },
+    { url: 'https://bad.example/epg.xml', enabled: true, status: 'pending', channels: 0, isEmbedded: true }
+  ];
+  let cachedRec = { xml: expiredXml, updatedAt: Date.now() - 60000 };
+  const fakeStorage = {
+    getActiveProfileId: () => 'p1',
+    getActiveProfile: () => ({ id: 'p1', name: 'P1', epgUrl: 'https://bad.example/epg.xml', useEmbeddedEpg: true }),
+    getProfiles: () => [{ id: 'p1', name: 'P1', epgUrl: 'https://bad.example/epg.xml', useEmbeddedEpg: true }],
+    getEpgSources: () => storedSources.map(s => ({ ...s })),
+    saveEpgSources: (list) => { storedSources = list.map(s => ({ ...s })); },
+    saveEpg: async (xml) => { cachedRec = xml ? { xml, updatedAt: Date.now() } : null; },
+    loadEpgRecord: async () => cachedRec,
+    loadEpg: async () => cachedRec?.xml || null
+  };
+
+  const subEl = { textContent: 'Grupo Teste' };
+  const rowEl = {
+    getAttribute: (k) => (k === 'data-id' ? 'ch1' : null),
+    querySelector: (sel) => (sel === '.sidebar-item-sub' ? subEl : null)
+  };
+  let epgDisplayCalls = 0;
+
+  const AppHarness = runInNewContext(`(class {
+    constructor() {
+      this.epg = new EPGParser();
+      this.playlist = { epgUrl: '', items: [] };
+      this.activeScreen = 'browse';
+      this.sidebarDrillMode = 'items';
+      this.currentFilteredItems = [{ id: 'ch1', name: 'Canal 1', tvgId: 'c1', group: 'Grupo Teste', type: 'live' }];
+      this._loadedEpgProfileId = null;
+      this._loadedEpgUpdatedAt = 0;
+      this._epgRefreshPromises = new Map();
+      this._epgRankingDirty = false;
+      this._lastExtendedEpgSig = 'stale-sig';
+      this.dom = {
+        homeEpgSub: { textContent: 'XMLTV' },
+        sidebarCategoryList: {
+          querySelectorAll: (sel) => (sel === '.sidebar-item-row[data-item-type="live"]' ? [rowEl] : [])
+        }
+      };
+    }
+    _isSeriesGroupingActive() { return false; }
+    _loadingTick(ms) { return new Promise(r => setTimeout(r, ms)); }
+    updateCurrentEpgDisplay() { epgDisplayCalls++; }
+    renderEpgSources() {}
+    renderEpgTimeline() {}
+    addAppNotification() {}
+    ${extractMethod(appJs, 'getResolvedEpgSources')}
+    ${extractMethod(appJs, '_refreshVisibleSidebarLiveEpg')}
+    ${extractMethod(appJs, '_applyEpgUpdateToUi')}
+    ${extractMethod(appJs, 'refreshAllEpgSources')}
+    ${extractMethod(appJs, 'ensureProfileEpgLoaded')}
+  })`, {
+    storage: fakeStorage,
+    EPGParser,
+    ItemType: { LIVE: 'live' },
+    i18n: { get: (k) => k },
+    rowEl,
+    epgDisplayCalls,
+    setTimeout,
+    fetchRemoteText: async (url) => {
+      fetchCalls.push(url);
+      await new Promise(r => setTimeout(r, 15));
+      if (shouldFail) throw new Error('network down');
+      if (url.includes('good.example')) return freshXml;
+      throw new Error('404');
+    }
+  });
+
+  const app = new AppHarness();
+  const prof = { id: 'p1', name: 'P1', epgUrl: 'https://bad.example/epg.xml', useEmbeddedEpg: true };
+  // Cache expirado deve disparar refreshAllEpgSources usando ranking (#1 good.example)
+  const loaded = await app.ensureProfileEpgLoaded(prof, { background: true, waitMs: 500 });
+  assert.equal(loaded, true);
+  assert.deepEqual(fetchCalls, ['https://good.example/epg.xml']);
+  assert.equal(app.dom.homeEpgSub.textContent, '1 ch • 1 prog');
+  assert.equal(subEl.textContent, 'Ao Vivo Agora', 'Lista lateral de canais ao vivo deve atualizar subtítulo com programa atual');
+  assert.equal(app._lastExtendedEpgSig, '');
+
+  // Chamadas concorrentes em background deduplicam em 1 fetch
+  fetchCalls = [];
+  await Promise.all([
+    app.refreshAllEpgSources({ background: true, profileId: 'p1' }),
+    app.refreshAllEpgSources({ background: true, profileId: 'p1' })
+  ]);
+  assert.deepEqual(fetchCalls, ['https://good.example/epg.xml'], 'Refresh concorrente em background deve coalescer');
+
+  // Falha de rede em background preserva EPG válido em memória e no cache
+  shouldFail = true;
+  await app.refreshAllEpgSources({ background: true, profileId: 'p1' });
+  assert.equal(app.epg.hasActiveOrUpcomingPrograms(), true, 'Falha transitória não pode apagar EPG válido já carregado');
+  assert.equal(cachedRec?.xml, freshXml);
+
+  // 4. Sincronia byte-a-byte dos 3 arquivos JS alterados
+  assert.equal(readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/epg-parser.js'), 'utf8'), epgJs);
+  assert.equal(readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/storage.js'), 'utf8'), storageJs);
+  assert.equal(readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/app.js'), 'utf8'), appJs);
+});
+
+await test('Bug 3 (Windows Fullscreen Zap): troca de canal HLS no Desktop não envia STOP ao VLC nem derruba fullscreen', async () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const playerJs = readFileSync(resolve(rootDir, 'src/web/js/player.js'), 'utf8');
+  const androidPlayerJs = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web/js/player.js'), 'utf8');
+  const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+
+  assert.equal(androidPlayerJs, playerJs, 'Asset Android js/player.js deve estar idêntico a src/web/js/player.js');
+  assert.match(mainFormCs, /bool wasVlcActive = _isVlcActive;/);
+  assert.match(mainFormCs, /if \(wasVlcActive && _isFullScreen\)/);
+  assert.match(mainFormCs, /if \(wasVlcActive && _isPipMode\)/);
+  assert.match(mainFormCs, /SetHtmlFullscreen\(_webView\.CoreWebView2\.ContainsFullScreenElement\)/);
+
+  const prevWin = globalThis.window;
+  const postedActions = [];
+  try {
+    globalThis.window = {
+      addEventListener: () => {},
+      chrome: {
+        webview: {
+          postMessage: (msg) => {
+            if (msg?.type === 'VLC_PLAYER_COMMAND') postedActions.push(msg.action);
+          }
+        }
+      }
+    };
+    const fakeVideo = {
+      style: {},
+      setAttribute: () => {},
+      removeAttribute: () => {},
+      addEventListener: () => {},
+      pause: () => {},
+      load: () => {}
+    };
+    const controller = new VideoPlayerController(fakeVideo, null);
+    controller._runHtml5Attempt = () => {};
+    controller.updateMediaSession = () => {};
+    controller.reportLayout = () => {};
+
+    // HLS -> HLS em fullscreen não deve enviar STOP para o VLC nem desligar _isDesktopFullscreen
+    controller._isDesktopFullscreen = true;
+    await controller.playStream({ id: 'c1', name: 'Canal 1', type: 'live', url: 'http://x/1.m3u8' }, '', 'auto', 'hls');
+    await controller.playStream({ id: 'c2', name: 'Canal 2', type: 'live', url: 'http://x/2.m3u8' }, '', 'auto', 'hls');
+    assert.deepEqual(postedActions, [], 'HLS -> HLS não deve postar VLC STOP');
+    assert.equal(controller._isDesktopFullscreen, true);
+
+    // VLC -> HLS deve postar PLAY e um único STOP; HLS seguinte não deve repetir STOP
+    await controller.playStream({ id: 'c1', name: 'Canal 1', type: 'live', url: 'http://x/1.m3u8' }, '', 'auto', 'vlc');
+    await controller.playStream({ id: 'c2', name: 'Canal 2', type: 'live', url: 'http://x/2.m3u8' }, '', 'auto', 'hls');
+    await controller.playStream({ id: 'c3', name: 'Canal 3', type: 'live', url: 'http://x/3.m3u8' }, '', 'auto', 'hls');
+    assert.deepEqual(postedActions, ['PLAY', 'STOP'], 'VLC -> HLS -> HLS deve postar apenas PLAY seguido de um único STOP');
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+
 console.log(`\n========================================`);
 console.log(`Resultados dos Testes: ${passedTests}/${totalTests} passaram.`);
 console.log(`========================================\n`);
