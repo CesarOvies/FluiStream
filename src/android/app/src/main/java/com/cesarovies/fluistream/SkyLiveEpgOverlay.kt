@@ -143,7 +143,7 @@ class SkyLiveEpgOverlay(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(32)
             )
-            setBackgroundColor(Color.parseColor("#C20F172A"))
+            setBackgroundColor(Color.parseColor("#C2111727"))
         }
 
         rulerDateText = TextView(context).apply {
@@ -348,7 +348,7 @@ class SkyLiveEpgOverlay(
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             isFillViewport = true
-            setBackgroundColor(Color.parseColor("#D10F172A"))
+            setBackgroundColor(Color.parseColor("#D1111727"))
         }
 
         timelineTrack = LinearLayout(context).apply {
@@ -490,7 +490,7 @@ class SkyLiveEpgOverlay(
         metaRow.addView(footerCategoryPill)
 
         footerStatusText = TextView(context).apply {
-            setTextColor(Color.parseColor("#FBBF24"))
+            setTextColor(Color.parseColor("#7DD3FC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -816,7 +816,7 @@ class SkyLiveEpgOverlay(
                 if (isOngoing) {
                     val chevron = TextView(context).apply {
                         text = "\u2039"
-                        setTextColor(if (isFocused) Color.WHITE else Color.parseColor("#FBBF24"))
+                        setTextColor(if (isFocused) Color.WHITE else Color.parseColor("#7DD3FC"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                         setTypeface(null, Typeface.BOLD)
                         setPadding(0, 0, dp(5), dp(1))
@@ -893,7 +893,7 @@ class SkyLiveEpgOverlay(
                     val progressFill = View(context).apply {
                         layoutParams = FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT)
                         setBackgroundColor(
-                            if (isFocused) Color.WHITE else Color.parseColor("#F59E0B")
+                            if (isFocused) Color.WHITE else Color.parseColor("#38BDF8")
                         )
                     }
                     progressTrack.addView(progressFill)
@@ -957,7 +957,7 @@ class SkyLiveEpgOverlay(
                 focusedProgram.startMs > 0L && focusedProgram.stopMs > focusedProgram.startMs &&
                     nowMs >= focusedProgram.startMs && nowMs < focusedProgram.stopMs -> {
                     val remainingMin = ((focusedProgram.stopMs - nowMs) / 60_000L).toInt().coerceAtLeast(1)
-                    footerStatusText.setTextColor(Color.parseColor("#FBBF24"))
+                    footerStatusText.setTextColor(Color.parseColor("#7DD3FC"))
                     "$remainingMin min restantes"
                 }
                 focusedProgram.startMs > 0L && focusedProgram.stopMs > focusedProgram.startMs -> {
@@ -1023,7 +1023,7 @@ class SkyLiveEpgOverlay(
     private fun buildUnfocusedBarDrawable(): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(Color.parseColor("#D10F172A"))
+            setColor(Color.parseColor("#D1111727"))
         }
     }
 

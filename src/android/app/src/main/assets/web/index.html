@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
-  <meta name="theme-color" content="#06101E" />
+  <meta name="theme-color" content="#0B0F1A" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
 
   <title>FluiStream — Reprodutor M3U, EPG &amp; Xtream Codes</title>
@@ -96,32 +96,34 @@
         </div>
         <div class="header-clock-wrap" aria-live="off">
           <span class="header-clock-time" id="header-clock-time">--:--</span>
+          <span class="header-clock-dot" aria-hidden="true">•</span>
           <span class="header-clock-date" id="header-clock-date">---</span>
         </div>
       </div>
 
       <div class="header-center">
         <button class="btn-master-search" id="btn-master-search" data-i18n-title="masterSearch">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <span data-i18n="masterSearch">Busca Global</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span data-i18n="masterSearchHomePlaceholder">Buscar canais, filmes, séries...</span>
         </button>
       </div>
 
       <!-- Ações Rápidas -->
       <div class="header-actions">
         <button class="btn-icon" id="btn-quick-multiscreen" title="Multi-Screen" data-i18n-title="settingsMultiScreen">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </button>
         <button class="btn-icon" id="btn-quick-notifications" title="Notifications" data-i18n-title="notificationsTitle">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span class="notif-badge hidden" id="notif-badge">0</span>
         </button>
-        <button class="btn-secondary" id="btn-open-profiles" title="Perfis / Listas" data-i18n-title="navProfiles">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <button class="btn-secondary btn-profile-pill" id="btn-open-profiles" title="Perfis / Listas" data-i18n-title="navProfiles">
+          <span class="profile-avatar-badge" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
           <span id="header-profile-name">Perfil</span>
         </button>
-        <button class="btn-icon" id="btn-open-settings" data-i18n-title="navSettings" title="Configurações">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <button class="btn-header-settings" id="btn-open-settings" data-i18n-title="navSettings" data-i18n-aria-label="navSettings" title="Configurações" aria-label="Configurações">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="header-settings-label" data-i18n="navSettings">Configurações</span>
         </button>
       </div>
     </div>
@@ -153,48 +155,81 @@
             <div class="bento-card" data-bento="live" tabindex="0" role="button">
               <div class="bento-card-head">
                 <div class="bento-card-icon">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+                  <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="fsGradLive" x1="4" y1="6" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#22D3EE"/>
+                        <stop offset="100%" stop-color="#A855F7"/>
+                      </linearGradient>
+                    </defs>
+                    <rect x="4" y="10" width="32" height="22" rx="4" stroke="url(#fsGradLive)" stroke-width="2.2"/>
+                    <path d="M14 5L20 10L26 5" stroke="url(#fsGradLive)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="12" cy="21" r="2.2" fill="#22D3EE"/>
+                    <rect x="17" y="18.2" width="13" height="5.6" rx="1.6" stroke="url(#fsGradLive)" stroke-width="1.6"/>
+                    <path d="M14 35H26" stroke="url(#fsGradLive)" stroke-width="2.2" stroke-linecap="round"/>
+                  </svg>
                 </div>
                 <span class="bento-count-pill" id="home-count-live">0</span>
               </div>
               <div class="bento-card-body">
-                <h2 class="bento-card-title" data-i18n="homeLiveTv">LIVE TV</h2>
+                <h2 class="bento-card-title" data-i18n="homeLiveTv">Ao Vivo</h2>
               </div>
               <div class="bento-card-footer">
-                <span class="bento-updated-text"><span data-i18n="homeLastUpdated">Atualizado em</span>: <strong id="home-updated-live">--</strong></span>
-                <button class="btn-bento-refresh" id="btn-refresh-live" title="Atualizar" aria-label="Atualizar Live TV">↻</button>
+                <button type="button" class="btn-bento-refresh" id="btn-refresh-live" title="Atualizar" aria-label="Atualizar Ao Vivo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg></button>
+                <span class="bento-updated-text"><span data-i18n="homeSyncedAt">Sincronizado às</span> <strong id="home-updated-live">--</strong></span>
               </div>
             </div>
 
             <div class="bento-card" data-bento="movie" tabindex="0" role="button">
               <div class="bento-card-head">
                 <div class="bento-card-icon">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+                  <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="fsGradMovie" x1="4" y1="6" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#22D3EE"/>
+                        <stop offset="100%" stop-color="#A855F7"/>
+                      </linearGradient>
+                    </defs>
+                    <rect x="4" y="11" width="22" height="18" rx="4" stroke="url(#fsGradMovie)" stroke-width="2.2"/>
+                    <path d="M26 16.5L35 12V28L26 23.5V16.5Z" stroke="url(#fsGradMovie)" stroke-width="2.2" stroke-linejoin="round"/>
+                    <circle cx="15" cy="20" r="3" stroke="url(#fsGradMovie)" stroke-width="1.8"/>
+                  </svg>
                 </div>
                 <span class="bento-count-pill" id="home-count-movies">0</span>
               </div>
               <div class="bento-card-body">
-                <h2 class="bento-card-title" data-i18n="homeMovies">MOVIES</h2>
+                <h2 class="bento-card-title" data-i18n="homeMovies">Filmes</h2>
               </div>
               <div class="bento-card-footer">
-                <span class="bento-updated-text"><span data-i18n="homeLastUpdated">Atualizado em</span>: <strong id="home-updated-movies">--</strong></span>
-                <button class="btn-bento-refresh" id="btn-refresh-movies" title="Atualizar" aria-label="Atualizar Filmes">↻</button>
+                <button type="button" class="btn-bento-refresh" id="btn-refresh-movies" title="Atualizar" aria-label="Atualizar Filmes"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg></button>
+                <span class="bento-updated-text"><span data-i18n="homeSyncedAt">Sincronizado às</span> <strong id="home-updated-movies">--</strong></span>
               </div>
             </div>
 
             <div class="bento-card" data-bento="series" tabindex="0" role="button">
               <div class="bento-card-head">
                 <div class="bento-card-icon">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                  <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="fsGradSeries" x1="4" y1="6" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#22D3EE"/>
+                        <stop offset="100%" stop-color="#A855F7"/>
+                      </linearGradient>
+                    </defs>
+                    <rect x="5" y="15" width="30" height="19" rx="3.5" stroke="url(#fsGradSeries)" stroke-width="2.2"/>
+                    <path d="M5 15L33 8L35 13L7 20" stroke="url(#fsGradSeries)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M13 13L17 17M22 10.8L26 14.8" stroke="url(#fsGradSeries)" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M17.5 21.5L24.5 25L17.5 28.5V21.5Z" stroke="url(#fsGradSeries)" stroke-width="1.8" stroke-linejoin="round"/>
+                  </svg>
                 </div>
                 <span class="bento-count-pill" id="home-count-series">0</span>
               </div>
               <div class="bento-card-body">
-                <h2 class="bento-card-title" data-i18n="homeSeries">SERIES</h2>
+                <h2 class="bento-card-title" data-i18n="homeSeries">Séries</h2>
               </div>
               <div class="bento-card-footer">
-                <span class="bento-updated-text"><span data-i18n="homeLastUpdated">Atualizado em</span>: <strong id="home-updated-series">--</strong></span>
-                <button class="btn-bento-refresh" id="btn-refresh-series" title="Atualizar" aria-label="Atualizar Séries">↻</button>
+                <button type="button" class="btn-bento-refresh" id="btn-refresh-series" title="Atualizar" aria-label="Atualizar Séries"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg></button>
+                <span class="bento-updated-text"><span data-i18n="homeSyncedAt">Sincronizado às</span> <strong id="home-updated-series">--</strong></span>
               </div>
             </div>
           </div>
@@ -202,30 +237,56 @@
           <!-- 2 Tiles Gradientes -->
           <div class="home-gradient-row">
             <button class="gradient-tile gradient-tile--epg" id="btn-home-live-epg">
-              <div>
-                <span class="gradient-tile-label" data-i18n="homeLiveEpg">LIVE WITH EPG</span>
-                <span class="gradient-tile-sub" id="home-epg-sub">XMLTV</span>
-              </div>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span class="gradient-tile-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                  <defs>
+                    <linearGradient id="fsGradEpg" x1="2" y1="3" x2="22" y2="21" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#22D3EE"/>
+                      <stop offset="100%" stop-color="#A855F7"/>
+                    </linearGradient>
+                  </defs>
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" stroke="url(#fsGradEpg)" stroke-width="1.8"/>
+                  <line x1="7" y1="9" x2="17" y2="9" stroke="url(#fsGradEpg)" stroke-width="1.8" stroke-linecap="round"/>
+                  <line x1="7" y1="13" x2="14" y2="13" stroke="url(#fsGradEpg)" stroke-width="1.8" stroke-linecap="round"/>
+                  <line x1="7" y1="17" x2="11" y2="17" stroke="url(#fsGradEpg)" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <span class="gradient-tile-text">
+                <span class="gradient-tile-label" data-i18n="homeLiveEpg">Ao Vivo com EPG</span>
+                <span class="gradient-tile-sub" id="home-epg-sub">Guia de programação em tempo real</span>
+              </span>
             </button>
 
             <button class="gradient-tile gradient-tile--fav" id="btn-home-favourite">
-              <div>
-                <span class="gradient-tile-label" data-i18n="homeFavourite">FAVOURITE</span>
+              <span class="gradient-tile-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                  <defs>
+                    <linearGradient id="fsGradFav" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#22D3EE"/>
+                      <stop offset="100%" stop-color="#A855F7"/>
+                    </linearGradient>
+                  </defs>
+                  <polygon points="12 2.5 15.05 8.68 21.88 9.67 16.94 14.48 18.1 21.28 12 18.07 5.9 21.28 7.06 14.48 2.12 9.67 8.95 8.68 12 2.5" fill="url(#fsGradFav)"/>
+                </svg>
+              </span>
+              <span class="gradient-tile-text">
+                <span class="gradient-tile-label" data-i18n="homeFavourite">Favoritos</span>
                 <span class="gradient-tile-sub" id="home-count-fav">0</span>
-              </div>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </span>
             </button>
           </div>
         </div>
 
-        <!-- Painel Direito: Featured / Continuar Assistindo / Recentes -->
+        <!-- Painel Direito: Histórico / Continuar Assistindo / Recentes -->
         <aside class="home-featured-panel" id="home-featured-panel">
           <div class="home-featured-header">
-            <h3 data-i18n="homeFeatured">Destaques &amp; Recentes</h3>
-            <div style="display: flex; align-items: center; gap: 0.4rem;">
-              <button class="btn-secondary hidden" id="btn-home-clear-history" style="font-size: 0.72rem; padding: 0.25rem 0.55rem; color: var(--accent-amber); border-color: rgba(245, 158, 11, 0.4);" data-i18n="btnClearHistory">Limpar</button>
-              <button class="btn-secondary" id="btn-home-history" style="font-size: 0.74rem; padding: 0.25rem 0.6rem;" data-i18n="sidebarHistory">HISTÓRICO</button>
+            <div class="home-featured-title-group">
+              <h3 data-i18n="homeHistoryTitle">Histórico</h3>
+              <span class="home-section-pill" data-i18n="homeHistoryRecentBadge">Recentes</span>
+            </div>
+            <div class="home-featured-actions">
+              <button type="button" class="btn-clear-minimal hidden" id="btn-home-clear-history" data-i18n="btnClearHistory">Limpar</button>
+              <button type="button" class="btn-link-accent" id="btn-home-history" data-i18n="homeHistoryViewAll">Ver tudo</button>
             </div>
           </div>
           <div class="home-featured-list" id="home-featured-list"></div>
@@ -259,7 +320,7 @@
             <div class="sidebar-items-toolbar hidden" id="sidebar-items-toolbar">
               <span id="items-count-badge" class="help-text"></span>
               <div style="display: flex; align-items: center; gap: 0.35rem;">
-                <button type="button" class="btn-secondary hidden" id="btn-sidebar-clear-history" style="font-size: 0.7rem; padding: 0.2rem 0.45rem; color: var(--accent-amber); border-color: rgba(245, 158, 11, 0.4);" data-i18n="btnClearHistory">Limpar</button>
+                <button type="button" class="btn-clear-minimal hidden" id="btn-sidebar-clear-history" data-i18n="btnClearHistory">Limpar</button>
                 <select class="select-custom" id="select-sort-items" aria-label="Sort">
                   <option value="default">Default</option>
                   <option value="alpha" data-i18n="sortAlpha">A-Z</option>
@@ -645,7 +706,7 @@
                 <button class="btn-secondary" id="btn-timeshift-minus">-1h</button>
                 <input type="range" id="input-epg-timeshift" min="-12" max="12" step="1" value="0" style="flex: 1; min-width: 180px;" />
                 <button class="btn-secondary" id="btn-timeshift-plus">+1h</button>
-                <strong id="epg-timeshift-value" style="min-width: 60px; text-align: center; color: var(--accent-amber-bright);">0h</strong>
+                <strong id="epg-timeshift-value" class="accent-text" style="min-width: 60px; text-align: center;">0h</strong>
               </div>
             </div>
           </div>
@@ -677,7 +738,7 @@
         </div>
         <button class="btn-amber" id="btn-multiscreen-choose-layout" data-i18n="multiScreenTitle">Alterar Layout</button>
       </div>
-      <p id="multiscreen-native-note" class="help-text hidden" style="color: var(--accent-amber-bright);" data-i18n="multiScreenNativeNote"></p>
+      <p id="multiscreen-native-note" class="help-text accent-note hidden" data-i18n="multiScreenNativeNote"></p>
       <div class="multiscreen-grid layout-2x2" id="multiscreen-grid"></div>
     </section>
 
@@ -911,7 +972,7 @@
           </div>
           <div id="settings-update-status" style="font-size: 0.81rem; color: var(--accent-blue);"></div>
           <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
-            <button type="button" class="btn-secondary" id="btn-clear-history" style="color: var(--accent-amber); border-color: var(--accent-amber);" data-i18n="settingsClearHistory">Limpar Histórico de Visualizações</button>
+            <button type="button" class="btn-clear-minimal" id="btn-clear-history" data-i18n="settingsClearHistory">Limpar Histórico de Visualizações</button>
             <button type="button" class="btn-secondary" id="btn-clear-all-data" style="color: #FDA4AF; border-color: rgba(244, 63, 94, 0.55);" data-i18n="settingsClearData">Limpar Todos os Dados Salvos</button>
           </div>
           <div id="settings-history-status" style="font-size: 0.81rem; color: var(--accent-green);"></div>
@@ -1009,13 +1070,13 @@
           <span class="status-pill status-pill--active">Ao Vivo + EPG</span>
           <span class="channel-badge movie" style="padding: 0.25rem 0.65rem; border-radius: 9999px;">Filmes VOD</span>
           <span class="channel-badge series" style="padding: 0.25rem 0.65rem; border-radius: 9999px;">Séries &amp; Temporadas</span>
-          <span class="badge-group" style="color: var(--accent-amber-bright); border-color: rgba(245,158,11,0.35);">Xtream Codes API</span>
+          <span class="badge-group accent-badge">Xtream Codes API</span>
           <span class="badge-group">100% User-Space</span>
         </div>
 
         <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 1rem; text-align: left; font-size: 0.8125rem; color: var(--text-secondary); line-height: 1.6; margin-bottom: 1.25rem;">
           <div><strong>Autor:</strong> Cesar Ovies</div>
-          <div><strong>Padrões de Engenharia:</strong> Identidade Visual Flow Play (TV, Mobile, Desktop), Midnight Amber &amp; Steel, DWM Dark Mode, i18n Reativo (PT/EN/ES), Single-file Portable, Auto-Update SHA-256.</div>
+          <div><strong>Padrões de Engenharia:</strong> Identidade Visual Flow Play (TV, Mobile, Desktop), Midnight Obsidian &amp; Cyan-Violet, DWM Dark Mode, i18n Reativo (PT/EN/ES), Single-file Portable, Auto-Update SHA-256.</div>
         </div>
 
         <div style="display: flex; justify-content: center; gap: 0.75rem; flex-wrap: wrap;">
@@ -1285,6 +1346,26 @@
           <button class="series-tab-btn active" data-i18n="tabEpisodes">Episodes</button>
         </div>
         <div class="series-episodes-container" id="series-episodes-container"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Tela Cheia: Detalhes do Programa EPG -->
+  <div class="modal-backdrop hidden epg-program-fullscreen-backdrop" id="modal-epg-program" role="dialog" aria-modal="true" aria-labelledby="epg-program-modal-title">
+    <div class="modal-dialog epg-program-fullscreen-dialog">
+      <div class="epg-program-fullscreen-topbar">
+        <div class="epg-program-modal-channel" id="epg-program-modal-channel"></div>
+        <button type="button" class="modal-close-btn epg-program-close-btn" id="btn-close-epg-program" data-i18n-aria-label="playerClose" data-i18n-title="playerClose" aria-label="Fechar" title="Fechar">&times;</button>
+      </div>
+      <div class="epg-program-fullscreen-body">
+        <div class="epg-program-fullscreen-content">
+          <h2 class="epg-program-modal-title" id="epg-program-modal-title"></h2>
+          <div class="epg-program-modal-meta" id="epg-program-modal-meta"></div>
+          <div class="epg-program-modal-progress hidden" id="epg-program-modal-progress">
+            <div class="epg-program-modal-progress-fill" id="epg-program-modal-progress-fill"></div>
+          </div>
+          <p class="epg-program-modal-desc" id="epg-program-modal-desc"></p>
+        </div>
       </div>
     </div>
   </div>
