@@ -12,7 +12,7 @@ import { XtreamApi } from './xtream-api.js';
 import { storage } from './storage.js';
 import { VideoPlayerController, MultiScreenController, IMAGE_BOOST_MODES } from './player.js';
 import { fetchRemoteText, probeImageUrlStatus } from './network.js';
-import { UpdateChecker, getCurrentVersion } from './version.js';
+import { UpdateChecker, getCurrentVersion, isNewerVersion } from './version.js';
 import {
   resolveMediaMetadata,
   resolveOfficialAdoroCinemaPoster,
@@ -6035,6 +6035,27 @@ class FluiStreamApp {
     }
   }
 
+  pruneObsoleteUpdateNotifications() {
+    try {
+      const list = storage.getNotifications();
+      if (!Array.isArray(list) || list.length === 0) return 0;
+      const currentVer = getCurrentVersion();
+      const filtered = list.filter(n => {
+        if (n?.meta?.kind !== 'app_update' || !n.meta?.updateVersion) return true;
+        return isNewerVersion(n.meta.updateVersion, currentVer);
+      });
+      const removed = list.length - filtered.length;
+      if (removed > 0) {
+        localStorage.setItem('fluistream_notifications', JSON.stringify(filtered));
+        this.updateNotificationBadge();
+        if (this.activeScreen === 'notifications') this.renderNotifications();
+      }
+      return removed;
+    } catch {
+      return 0;
+    }
+  }
+
   updateNotificationBadge() {
     if (!this.dom.notifBadge) return;
     const unread = storage.getNotifications().filter(n => !n.read).length;
@@ -6410,6 +6431,7 @@ class FluiStreamApp {
     if (activeProfile) {
       this._preloadActiveProfilePromise = this._preloadLastActiveProfileCache(activeProfile);
     }
+    this.pruneObsoleteUpdateNotifications();
   }
 
   async _preloadLastActiveProfileCache(activeProfile) {
@@ -9036,8 +9058,11 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
           this.triggerAppUpdate(info);
         });
       }
-    } else if (isManual && this.dom.settingsUpdateStatus) {
-      this.dom.settingsUpdateStatus.textContent = i18n.get('updateUpToDate');
+    } else {
+      this.pruneObsoleteUpdateNotifications();
+      if (isManual && this.dom.settingsUpdateStatus) {
+        this.dom.settingsUpdateStatus.textContent = i18n.get('updateUpToDate');
+      }
     }
   }
 

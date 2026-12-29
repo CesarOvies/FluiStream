@@ -8,6 +8,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -274,6 +275,24 @@ public static class UpdateService
         }
     }
 
+    public static void CleanupOldUpdateArtifacts()
+    {
+        try
+        {
+            string? targetExe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(targetExe)) return;
+            string oldExe = targetExe + ".old";
+            if (File.Exists(oldExe))
+            {
+                File.Delete(oldExe);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup of previous atomic update backup
+        }
+    }
+
     public static void ApplyUpdateAndRestart(string zipFilePath, string? expectedSha256 = null)
     {
         string fullArchivePath = Path.GetFullPath(zipFilePath);
@@ -303,22 +322,86 @@ public static class UpdateService
 
         if (OperatingSystem.IsWindows())
         {
+            string exeName = Path.GetFileName(targetExe);
             string psExtract = extractDir.Replace("'", "''");
             string psTargetDir = targetDir.Replace("'", "''");
             string psTargetExe = targetExe.Replace("'", "''");
             string psTempRoot = tempRoot.Replace("'", "''");
+            string psExeName = exeName.Replace("'", "''");
 
-            string script = string.Join("; ",
-                $"Wait-Process -Id {currentPid} -ErrorAction SilentlyContinue",
-                "Start-Sleep -Milliseconds 600",
-                $"Copy-Item -Path '{psExtract}\\*' -Destination '{psTargetDir}' -Recurse -Force",
-                $"Start-Process -FilePath '{psTargetExe}'",
-                $"Remove-Item -Path '{psTempRoot}' -Recurse -Force -ErrorAction SilentlyContinue");
+            string scriptPath = Path.Combine(tempRoot, "apply-update.ps1");
+            string psScript = $$"""
+                $ErrorActionPreference = 'Stop'
+                $extractDir = '{{psExtract}}'
+                $targetDir = '{{psTargetDir}}'
+                $targetExe = '{{psTargetExe}}'
+                $tempRoot = '{{psTempRoot}}'
+                $exeName = '{{psExeName}}'
+                $oldExe = "$targetExe.old"
+                $srcExe = Join-Path $extractDir $exeName
+
+                # Wait up to 30s for old process to exit (250ms poll)
+                for ($w = 0; $w -lt 120; $w++) {
+                    if (-not (Get-Process -Id {{currentPid}} -ErrorAction SilentlyContinue)) {
+                        break
+                    }
+                    Start-Sleep -Milliseconds 250
+                }
+                Start-Sleep -Milliseconds 500
+
+                # Atomically replace target exe (up to 30 attempts x 500ms = 15s)
+                $exeUpdated = $false
+                if (Test-Path -LiteralPath $srcExe) {
+                    $expectedLen = (Get-Item -LiteralPath $srcExe).Length
+                    for ($i = 0; $i -lt 30; $i++) {
+                        $copied = $false
+                        try {
+                            Copy-Item -LiteralPath $srcExe -Destination $targetExe -Force -ErrorAction Stop
+                            $copied = $true
+                        } catch {
+                            try {
+                                Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
+                                if (Test-Path -LiteralPath $targetExe) {
+                                    Move-Item -LiteralPath $targetExe -Destination $oldExe -Force -ErrorAction Stop
+                                }
+                                Copy-Item -LiteralPath $srcExe -Destination $targetExe -Force -ErrorAction Stop
+                                $copied = $true
+                            } catch {
+                                $copied = $false
+                            }
+                        }
+                        if ($copied -and (Test-Path -LiteralPath $targetExe) -and ((Get-Item -LiteralPath $targetExe).Length -eq $expectedLen)) {
+                            $exeUpdated = $true
+                            break
+                        }
+                        Start-Sleep -Milliseconds 500
+                    }
+                }
+
+                # Sync remaining extracted items (web/, libvlc/, etc.), excluding already-updated top-level exe
+                $items = Get-ChildItem -LiteralPath $extractDir -Force | Where-Object { $_.Name -ine $exeName }
+                for ($j = 0; $j -lt 10; $j++) {
+                    try {
+                        foreach ($item in $items) {
+                            Copy-Item -LiteralPath $item.FullName -Destination $targetDir -Recurse -Force -ErrorAction Stop
+                        }
+                        break
+                    } catch {
+                        Start-Sleep -Milliseconds 400
+                    }
+                }
+
+                Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
+                Start-Process -FilePath $targetExe -WorkingDirectory $targetDir
+                Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+                """;
+
+            File.WriteAllText(scriptPath, psScript, new UTF8Encoding(false));
 
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -WindowStyle Hidden -Command \"{script}\"",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
                 UseShellExecute = false,
                 CreateNoWindow = true
             };

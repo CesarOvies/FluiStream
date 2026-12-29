@@ -861,6 +861,7 @@ public partial class MainForm : Form
                 await UpdateService.DownloadUpdateAsync(downloadUrl, tempZip, progress);
                 lblStatus.Text = LocalizationService.Get("UpdateApplying");
                 await Task.Delay(400);
+                try { _vlcPlayer?.Stop(); } catch { }
                 UpdateService.ApplyUpdateAndRestart(tempZip);
             }
             catch (Exception ex)
