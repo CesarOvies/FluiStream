@@ -81,6 +81,14 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun setPendingStartPositionMs(positionMs: Long) {
+        val safePos = positionMs.coerceAtLeast(0L)
+        activity.runOnUiThread {
+            activity.videoPlayerManager.setPendingStartPositionMs(safePos)
+        }
+    }
+
+    @JavascriptInterface
     fun setLiveEpgOverlayData(payloadJson: String?) {
         val safeJson = payloadJson?.trim().orEmpty()
         activity.runOnUiThread {

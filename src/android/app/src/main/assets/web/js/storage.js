@@ -206,6 +206,27 @@ export class StorageService {
         tx.onerror = () => resolve(false);
       });
     }
+
+    try {
+      if (profileId && typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`fluistream_watched_${profileId}`);
+        const prefix = `fluistream_watch_progress_${profileId}_`;
+        const keysToRemove = [];
+        if (typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(prefix)) keysToRemove.push(k);
+          }
+        } else {
+          for (const k of Object.keys(localStorage)) {
+            if (k.startsWith(prefix)) keysToRemove.push(k);
+          }
+        }
+        for (const k of keysToRemove) localStorage.removeItem(k);
+      }
+    } catch {
+      // Ignore
+    }
   }
 
   _touchProfilePlaylistTimestamp(profileId, ts = Date.now()) {
@@ -448,6 +469,91 @@ export class StorageService {
     return list.includes(itemId);
   }
 
+  // --- VISTOS / ASSISTIDOS (POR PERFIL) ---
+  _getWatchedKey(profileId = null) {
+    const activeId = profileId || this.getActiveProfileId() || 'default';
+    return `fluistream_watched_${activeId}`;
+  }
+
+  getWatched(profileId = null) {
+    try {
+      const data = localStorage.getItem(this._getWatchedKey(profileId));
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed.filter(id => id !== null && id !== undefined && String(id) !== '').map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveWatched(watchedList, profileId = null) {
+    try {
+      const deduped = Array.from(new Set(
+        (Array.isArray(watchedList) ? watchedList : [])
+          .filter(id => id !== null && id !== undefined && String(id) !== '')
+          .map(String)
+      ));
+      localStorage.setItem(this._getWatchedKey(profileId), JSON.stringify(deduped));
+      return deduped;
+    } catch {
+      return [];
+    }
+  }
+
+  isWatched(itemId, profileId = null) {
+    if (!itemId) return false;
+    return this.getWatched(profileId).includes(String(itemId));
+  }
+
+  setWatched(itemId, watched = true, profileId = null) {
+    if (!itemId) return false;
+    const idStr = String(itemId);
+    const set = new Set(this.getWatched(profileId));
+    if (watched) set.add(idStr);
+    else set.delete(idStr);
+    this.saveWatched(Array.from(set), profileId);
+    return Boolean(watched);
+  }
+
+  toggleWatched(itemId, profileId = null) {
+    if (!itemId) return false;
+    const next = !this.isWatched(itemId, profileId);
+    return this.setWatched(itemId, next, profileId);
+  }
+
+  setManyWatched(itemIds, watched = true, profileId = null) {
+    const set = new Set(this.getWatched(profileId));
+    const list = Array.isArray(itemIds) ? itemIds : [];
+    for (let i = 0; i < list.length; i++) {
+      const raw = list[i];
+      if (raw === null || raw === undefined || String(raw) === '') continue;
+      if (watched) set.add(String(raw));
+      else set.delete(String(raw));
+    }
+    return this.saveWatched(Array.from(set), profileId);
+  }
+
+  areAllWatched(itemIds, profileId = null) {
+    const valid = (Array.isArray(itemIds) ? itemIds : [])
+      .filter(id => id !== null && id !== undefined && String(id) !== '')
+      .map(String);
+    if (valid.length === 0) return false;
+    const watchedSet = new Set(this.getWatched(profileId));
+    return valid.every(id => watchedSet.has(id));
+  }
+
+  countWatched(itemIds, profileId = null) {
+    const valid = (Array.isArray(itemIds) ? itemIds : [])
+      .filter(id => id !== null && id !== undefined && String(id) !== '')
+      .map(String);
+    if (valid.length === 0) return 0;
+    const watchedSet = new Set(this.getWatched(profileId));
+    let count = 0;
+    for (let i = 0; i < valid.length; i++) {
+      if (watchedSet.has(valid[i])) count++;
+    }
+    return count;
+  }
+
   // --- RECENTES ---
   getHistoryLimit() {
     const raw = parseInt(this.getSettings()?.historyLimit, 10);
@@ -584,18 +690,29 @@ export class StorageService {
     }
   }
 
-  // --- PROGRESSO DE REPRODUÇÃO (CONTINUAR ASSISTINDO) ---
-  getWatchProgress(itemId) {
+  // --- PROGRESSO DE REPRODUÇÃO (CONTINUAR ASSISTINDO POR PERFIL) ---
+  _getWatchProgressKey(itemId, profileId = null) {
+    const pid = profileId || this.getActiveProfileId() || 'default';
+    return `fluistream_watch_progress_${pid}_${itemId}`;
+  }
+
+  getWatchProgress(itemId, profileId = null) {
     if (!itemId) return null;
     try {
-      const data = localStorage.getItem(`fluistream_watch_progress_${itemId}`);
-      return data ? JSON.parse(data) : null;
+      const pid = profileId || this.getActiveProfileId() || 'default';
+      const data = localStorage.getItem(this._getWatchProgressKey(itemId, pid));
+      if (data) return JSON.parse(data);
+      if (pid === 'default') {
+        const legacy = localStorage.getItem(`fluistream_watch_progress_${itemId}`);
+        return legacy ? JSON.parse(legacy) : null;
+      }
+      return null;
     } catch {
       return null;
     }
   }
 
-  saveWatchProgress(itemId, posSec, durSec) {
+  saveWatchProgress(itemId, posSec, durSec, profileId = null) {
     if (!itemId) return null;
     try {
       const pos = Math.max(0, Number(posSec) || 0);
@@ -608,11 +725,71 @@ export class StorageService {
         percent,
         updatedAt: Date.now()
       };
-      localStorage.setItem(`fluistream_watch_progress_${itemId}`, JSON.stringify(entry));
+      localStorage.setItem(this._getWatchProgressKey(itemId, profileId), JSON.stringify(entry));
       return entry;
     } catch {
       return null;
     }
+  }
+
+  clearWatchProgress(itemId, profileId = null) {
+    if (!itemId) return;
+    try {
+      const pid = profileId || this.getActiveProfileId() || 'default';
+      localStorage.removeItem(this._getWatchProgressKey(itemId, pid));
+      if (pid === 'default') {
+        localStorage.removeItem(`fluistream_watch_progress_${itemId}`);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // --- CACHE PERSISTENTE DE NOTAS IMDb (FILMES/SÉRIES) ---
+  _loadRatingsMap() {
+    try {
+      const raw = localStorage.getItem('fluistream_imdb_ratings_v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  getCachedRating(key) {
+    if (!key) return '';
+    try {
+      const map = this._loadRatingsMap();
+      return typeof map[key] === 'string' ? map[key] : '';
+    } catch {
+      return '';
+    }
+  }
+
+  setCachedRating(key, rating) {
+    if (!key) return;
+    const num = Number(String(rating ?? '').trim().replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0 || num > 10) return;
+    const formatted = Math.min(10, num).toFixed(1);
+    try {
+      const map = this._loadRatingsMap();
+      if (key in map) delete map[key];
+      map[key] = formatted;
+      const keys = Object.keys(map);
+      if (keys.length > 2000) {
+        for (let i = 0; i < keys.length - 2000; i++) {
+          delete map[keys[i]];
+        }
+      }
+      localStorage.setItem('fluistream_imdb_ratings_v1', JSON.stringify(map));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  isResumableProgress(progress) {
+    return isResumableProgress(progress);
   }
 
   // --- CONFIGURAÇÕES DO PERFIL / APLICAÇÃO ---
@@ -759,6 +936,7 @@ export class StorageService {
 
     for (const id of profileIds) {
       localStorage.removeItem(`fluistream_favorites_${id}`);
+      localStorage.removeItem(`fluistream_watched_${id}`);
       localStorage.removeItem(`fluistream_recents_${id}`);
       localStorage.removeItem(`fluistream_playlist_meta_${id}`);
       localStorage.removeItem(`fluistream_epg_sources_${id}`);
@@ -772,10 +950,12 @@ export class StorageService {
     localStorage.removeItem('fluistream_settings');
     localStorage.removeItem('fluistream_notifications');
     localStorage.removeItem('fluistream_image_boost');
+    localStorage.removeItem('fluistream_imdb_ratings_v1');
 
     if (typeof localStorage !== 'undefined' && typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
       const dynamicPrefixes = [
         'fluistream_favorites_',
+        'fluistream_watched_',
         'fluistream_recents_',
         'fluistream_playlist_meta_',
         'fluistream_epg_sources_',
@@ -793,6 +973,23 @@ export class StorageService {
       }
     }
   }
+}
+
+export function buildRatingCacheKey(entry, isSeries = false) {
+  if (!entry || typeof entry !== 'object') return '';
+  const kind = (isSeries || entry.type === 'series') ? 'series' : 'movie';
+  const rawTitle = (isSeries ? (entry.seriesTitle || entry.name) : (entry.name || entry.seriesTitle)) || '';
+  const norm = String(rawTitle).toLowerCase().trim();
+  return norm ? `${kind}:${norm}` : '';
+}
+
+export function isResumableProgress(progress) {
+  if (!progress || typeof progress !== 'object') return false;
+  const posSec = Number(progress.posSec) || 0;
+  const durSec = Number(progress.durSec) || 0;
+  if (posSec < 10) return false;
+  if (durSec > 0 && (posSec / durSec) >= 0.95) return false;
+  return true;
 }
 
 export const storage = new StorageService();

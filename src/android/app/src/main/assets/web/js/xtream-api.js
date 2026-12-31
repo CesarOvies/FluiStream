@@ -258,7 +258,14 @@ export class XtreamApi {
               group,
               url: `${this.serverUrl}/movie/${safeUser}/${safePass}/${encodeURIComponent(String(streamId))}.${ext}`,
               type: ItemType.MOVIE,
-              duration: parseInt(entry.duration, 10) || 0
+              duration: parseInt(entry.duration, 10) || 0,
+              rating: (() => {
+                const r = Number(entry.rating);
+                if (Number.isFinite(r) && r > 0) return String(r);
+                const r5 = Number(entry.rating_5based);
+                if (Number.isFinite(r5) && r5 > 0) return (r5 * 2).toFixed(1);
+                return '';
+              })()
             });
             movieCount++;
           }
@@ -297,6 +304,13 @@ export class XtreamApi {
               xtreamSeriesId: String(seriesId),
               desc: entry.plot ? String(entry.plot).trim().slice(0, 320) : '',
               genre: entry.genre ? String(entry.genre).trim() : '',
+              rating: (() => {
+                const r = Number(entry.rating);
+                if (Number.isFinite(r) && r > 0) return String(r);
+                const r5 = Number(entry.rating_5based);
+                if (Number.isFinite(r5) && r5 > 0) return (r5 * 2).toFixed(1);
+                return '';
+              })(),
               isLazySeriesPlaceholder: true,
               type: ItemType.SERIES
             });
@@ -325,6 +339,49 @@ export class XtreamApi {
         series: seriesCount
       }
     };
+  }
+
+  /**
+   * Busca catálogo leve de séries (action=get_series) e indexa capa oficial da série
+   * por chave normalizada, evitando stills de episódio vindos de listas M3U.
+   */
+  async fetchSeriesCoverMap(timeoutMs = 30000) {
+    try {
+      const list = await this._fetchJsonEndpoint(this.getPlayerApiUrl('get_series'), timeoutMs);
+      if (!Array.isArray(list)) return null;
+      const map = new Map();
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        const name = String(entry?.name || '').trim();
+        if (!name) continue;
+        const cover = M3UParser.normalizeLogoUrl(entry.cover || '');
+        const rawSeriesId = entry?.series_id ?? entry?.id;
+        const seriesId = rawSeriesId !== undefined && rawSeriesId !== null && rawSeriesId !== ''
+          ? String(rawSeriesId)
+          : '';
+        const r = Number(entry?.rating);
+        const r5 = Number(entry?.rating_5based);
+        const rating = (Number.isFinite(r) && r > 0)
+          ? String(r)
+          : ((Number.isFinite(r5) && r5 > 0) ? (r5 * 2).toFixed(1) : '');
+        const plot = entry?.plot ? String(entry.plot).trim().slice(0, 320) : '';
+        const record = { cover, seriesId, rating, plot };
+
+        const normKey = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (normKey && !map.has(normKey)) map.set(normKey, record);
+
+        const strippedKey = name
+          .replace(/\[[^\]]*\]|\(\d{4}\)/g, ' ')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '');
+        if (strippedKey && strippedKey !== normKey && !map.has(strippedKey)) {
+          map.set(strippedKey, record);
+        }
+      }
+      return map;
+    } catch {
+      return null;
+    }
   }
 
   /**

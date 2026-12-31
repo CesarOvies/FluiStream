@@ -118,7 +118,7 @@
           <span class="notif-badge hidden" id="notif-badge">0</span>
         </button>
         <button class="btn-secondary btn-profile-pill" id="btn-open-profiles" title="Perfis / Listas" data-i18n-title="navProfiles">
-          <span class="profile-avatar-badge" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+          <span class="profile-avatar-badge" id="header-profile-avatar" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
           <span id="header-profile-name">Perfil</span>
         </button>
         <button class="btn-header-settings" id="btn-open-settings" data-i18n-title="navSettings" data-i18n-aria-label="navSettings" title="Configurações" aria-label="Configurações">
@@ -321,10 +321,17 @@
               <span id="items-count-badge" class="help-text"></span>
               <div style="display: flex; align-items: center; gap: 0.35rem;">
                 <button type="button" class="btn-clear-minimal hidden" id="btn-sidebar-clear-history" data-i18n="btnClearHistory">Limpar</button>
+                <select class="select-custom hidden" id="select-filter-rating" aria-label="IMDb">
+                  <option value="0" data-i18n="filterRatingAll">IMDb: Todas</option>
+                  <option value="6">IMDb 6+</option>
+                  <option value="7">IMDb 7+</option>
+                  <option value="8">IMDb 8+</option>
+                </select>
                 <select class="select-custom" id="select-sort-items" aria-label="Sort">
                   <option value="default">Default</option>
                   <option value="alpha" data-i18n="sortAlpha">A-Z</option>
                   <option value="recent" data-i18n="sortRecent">Recentes</option>
+                  <option value="rating" data-i18n="sortRating">Maior nota IMDb</option>
                 </select>
               </div>
             </div>
@@ -447,6 +454,16 @@
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                   </button>
                 </div>
+                <div class="player-tools-episode-nav hidden" id="player-tools-episode-nav">
+                  <button type="button" class="btn-secondary btn-episode-nav hidden" id="btn-tools-prev-episode" data-i18n-title="playerPrevEpisodeTitle" title="Episódio anterior">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14" rx="1"/><polygon points="20 5 9 12 20 19 20 5"/></svg>
+                    <span data-i18n="playerPrevEpisode">Ep. anterior</span>
+                  </button>
+                  <button type="button" class="btn-secondary btn-episode-nav hidden" id="btn-tools-next-episode" data-i18n-title="playerNextEpisodeTitle" title="Próximo episódio">
+                    <span data-i18n="playerNextEpisode">Próximo ep.</span>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="4 5 15 12 4 19 4 5"/><rect x="17.5" y="5" width="2.5" height="14" rx="1"/></svg>
+                  </button>
+                </div>
                 <div class="player-volume-wrap" id="player-volume-wrap">
                   <button type="button" class="btn-secondary btn-icon" id="btn-player-mute" title="Mudo (M)" data-i18n-title="playerMute">
                     <svg id="icon-volume-high" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
@@ -489,6 +506,14 @@
                   </div>
                 </div>
                 <div class="player-meta-actions">
+                  <button type="button" class="btn-secondary btn-meta-player-action btn-episode-nav hidden" id="btn-player-prev-episode" data-i18n-title="playerPrevEpisodeTitle" title="Episódio anterior">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14" rx="1"/><polygon points="20 5 9 12 20 19 20 5"/></svg>
+                    <span data-i18n="playerPrevEpisode">Ep. anterior</span>
+                  </button>
+                  <button type="button" class="btn-secondary btn-meta-player-action btn-episode-nav hidden" id="btn-player-next-episode" data-i18n-title="playerNextEpisodeTitle" title="Próximo episódio">
+                    <span data-i18n="playerNextEpisode">Próximo ep.</span>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="4 5 15 12 4 19 4 5"/><rect x="17.5" y="5" width="2.5" height="14" rx="1"/></svg>
+                  </button>
                   <button type="button" class="btn-secondary btn-meta-player-action" id="btn-meta-image-boost" data-i18n-title="playerImageBoost" title="Boost de Imagem (Upscale)" aria-pressed="false">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                     <span id="meta-image-boost-label" data-i18n="playerBoostOff">Boost: Original (Off)</span>
@@ -543,6 +568,30 @@
             <div class="player-epg-extended-list" id="player-epg-extended-list"></div>
             <div class="load-more-wrap hidden" id="browse-epg-load-more-wrap">
               <button type="button" class="btn-secondary" id="btn-browse-epg-load-more" data-i18n="btnLoadMore">Carregar Mais</button>
+            </div>
+          </section>
+
+          <!-- Sinopse + Nota IMDb (Visível para Filmes e Séries no espaço do EPG) -->
+          <section class="player-vod-info-card hidden" id="player-vod-info-card" aria-labelledby="vod-info-title">
+            <header class="vod-info-header">
+              <div class="vod-info-title-group">
+                <span class="vod-info-type-badge" id="vod-info-type-badge">VOD</span>
+                <h4 class="vod-info-title" id="vod-info-title"></h4>
+                <span class="vod-info-meta" id="vod-info-meta"></span>
+                <progress class="loading-spinner loading-spinner--sm hidden" id="vod-info-spinner" aria-label="Carregando..."></progress>
+              </div>
+              <div class="vod-imdb-badge" id="vod-info-imdb-badge" aria-label="IMDb">
+                <span class="vod-imdb-pill" data-i18n="vodImdbLabel">IMDb</span>
+                <span class="vod-imdb-score" id="vod-info-imdb-score">—</span>
+                <span class="vod-imdb-stars" id="vod-info-imdb-stars" aria-hidden="true"></span>
+              </div>
+            </header>
+            <div class="vod-info-body">
+              <img id="vod-info-poster" class="vod-info-poster hidden" src="assets/logo.svg" alt="" decoding="async" />
+              <div class="vod-info-text-col">
+                <span class="vod-info-synopsis-label" data-i18n="vodSynopsisTitle">Sinopse</span>
+                <p class="vod-info-synopsis" id="vod-info-synopsis"></p>
+              </div>
             </div>
           </section>
         </div>
@@ -793,6 +842,11 @@
           <input type="text" id="input-profile-name" placeholder="Ex: Eu, Sala, Filmes" class="form-control" />
         </div>
 
+        <div class="form-group avatar-picker-group">
+          <label data-i18n="profileAvatarLabel">Foto do Perfil</label>
+          <div class="avatar-picker-grid" id="import-avatar-picker" role="radiogroup" aria-label="Foto do Perfil" data-i18n-aria-label="profileAvatarLabel"></div>
+        </div>
+
         <div class="import-tabs">
           <button class="import-tab-btn active" data-panel="panel-file" data-i18n="tabFile">Arquivo Local</button>
           <button class="import-tab-btn" data-panel="panel-url" data-i18n="tabUrl">URL da Lista</button>
@@ -1020,6 +1074,39 @@
     </div>
   </div>
 
+  <!-- Modal Continuar Assistindo / Reiniciar VOD -->
+  <div class="modal-backdrop hidden" id="modal-resume-playback" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
+    <div class="modal-dialog modal-dialog--resume">
+      <div class="modal-header">
+        <h3 id="resume-modal-title" data-i18n="resumePlaybackTitle">Continuar assistindo?</h3>
+        <button type="button" class="modal-close-btn" id="btn-close-resume-modal" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="resume-modal-media">
+          <img id="resume-modal-logo" src="assets/logo.svg" alt="" class="resume-modal-logo" />
+          <div class="resume-modal-meta">
+            <div id="resume-modal-item-name" class="resume-modal-item-name"></div>
+            <div id="resume-modal-time-info" class="resume-modal-time-info"></div>
+            <div class="resume-modal-progress-track" aria-hidden="true">
+              <div id="resume-modal-progress-bar" class="resume-modal-progress-bar" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="resume-modal-actions">
+          <button type="button" class="btn-primary resume-action-btn" id="btn-resume-continue">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <span data-i18n="resumePlaybackBtnContinue">Voltar de onde parou</span>
+            <span id="resume-modal-time-pill" class="resume-time-pill">00:00</span>
+          </button>
+          <button type="button" class="btn-secondary resume-action-btn" id="btn-resume-restart">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span data-i18n="resumePlaybackBtnRestart">Começar do início</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal de Opções do Canal (Botão Direito / Clique e Segurar no Controle da TV) -->
   <div class="modal-backdrop hidden" id="modal-channel-actions">
     <div class="modal-dialog modal-dialog--channel-actions" style="max-width: 420px;">
@@ -1039,6 +1126,10 @@
           <button type="button" class="btn-primary channel-action-btn" id="btn-channel-action-toggle-fav">
             <span id="channel-action-fav-star" class="channel-action-star">★</span>
             <span id="channel-action-fav-text" data-i18n="channelActionAddToFavorites">Adicionar aos Favoritos</span>
+          </button>
+          <button type="button" class="btn-secondary channel-action-btn btn-watched-toggle hidden" id="btn-channel-action-toggle-watched" aria-pressed="false">
+            <span id="channel-action-watched-icon" class="watched-check-icon" aria-hidden="true">✓</span>
+            <span id="channel-action-watched-text" data-i18n="btnMarkWatched">Marcar como visto</span>
           </button>
           <button type="button" class="btn-secondary channel-action-btn" id="btn-channel-action-play">
             <span>▶</span>
@@ -1117,6 +1208,11 @@
         <div class="form-group">
           <label data-i18n="profileName">Nome do Perfil</label>
           <input type="text" id="input-edit-profile-name" class="form-control" />
+        </div>
+
+        <div class="form-group avatar-picker-group">
+          <label data-i18n="profileAvatarLabel">Foto do Perfil</label>
+          <div class="avatar-picker-grid" id="edit-avatar-picker" role="radiogroup" aria-label="Foto do Perfil" data-i18n-aria-label="profileAvatarLabel"></div>
         </div>
 
         <div id="edit-section-xtream" class="hidden">
@@ -1304,7 +1400,7 @@
         <div class="series-hero-wrap">
           <div class="series-poster-box">
             <img id="series-modal-poster" src="assets/logo.svg" alt="Series Poster" />
-            <div class="series-rating-stars">★★★★☆</div>
+            <div class="series-rating-stars" id="series-modal-rating-stars" aria-label="IMDb"></div>
           </div>
           <div class="series-hero-details">
             <h2 id="series-modal-title" class="series-hero-title"></h2>
@@ -1319,7 +1415,19 @@
             <div class="series-hero-actions">
               <button class="btn-watch-now" id="btn-series-watch-now" data-i18n="btnWatchNow">▶ WATCH NOW</button>
               <button type="button" class="btn-secondary hidden" id="btn-movie-trailer" data-i18n="btnWatchTrailer">🎬 Ver Trailer</button>
+              <button type="button" class="btn-secondary btn-fav-toggle" id="btn-media-toggle-fav" aria-pressed="false">
+                <span class="fav-star-icon" aria-hidden="true">★</span>
+                <span id="btn-media-fav-label" data-i18n="channelActionAddToFavorites">Adicionar aos Favoritos</span>
+              </button>
+              <button type="button" class="btn-secondary btn-watched-toggle hidden" id="btn-movie-toggle-watched" aria-pressed="false">
+                <span class="watched-check-icon" aria-hidden="true">✓</span>
+                <span id="btn-movie-watched-label" data-i18n="btnMarkWatched">Marcar como visto</span>
+              </button>
               <button class="btn-season-picker" id="btn-series-season-select">SEASON - 1 ▾</button>
+              <button type="button" class="btn-secondary btn-watched-toggle hidden" id="btn-season-toggle-watched" aria-pressed="false">
+                <span class="watched-check-icon" aria-hidden="true">✓</span>
+                <span id="btn-season-watched-label" data-i18n="btnMarkSeasonWatched">Marcar temporada vista</span>
+              </button>
             </div>
           </div>
         </div>

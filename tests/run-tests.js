@@ -17,19 +17,24 @@ import { VideoPlayerController, MultiScreenController, WebGlVideoUpscaler, compu
 import {
   cleanMediaTitle,
   classifyImageLoadFailure,
-  isValidAdoroCinemaPosterUrl,
-  parseAdoroCinemaHtml,
+  isValidCinemetaPosterUrl,
+  normalizeMetadataLang,
+  translateSynopsis,
   scoreTitleMatch,
   selectBestYouTubeTrailerFromHtml,
   resolveYouTubeTrailerId,
   resolveTrailerPlayback,
   resolveMediaMetadata,
-  resolveOfficialAdoroCinemaPoster,
+  resolveOfficialCinemetaPoster,
   resolveKnownChannelLogo,
   normalizeLiveChannelKey,
-  buildProxyLogoFallbackUrl
+  buildProxyLogoFallbackUrl,
+  normalizeRating10,
+  getRatingStarBreakdown,
+  parseImdbRatingFromHtml
 } from '../src/web/js/media-metadata.js';
-import { StorageService } from '../src/web/js/storage.js';
+import { StorageService, isResumableProgress, buildRatingCacheKey } from '../src/web/js/storage.js';
+import { PROFILE_AVATARS, getProfileAvatarById, resolveProfileAvatarSrc } from '../src/web/js/avatars.js';
 import { applyCorsProxy } from '../src/web/js/network.js';
 
 let totalTests = 0;
@@ -138,7 +143,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 354, `Esperado exatamente 354 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 391, `Esperado exatamente 391 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -1120,7 +1125,7 @@ await test('HTML, CSS e JS devem implementar drill-down na sidebar, player com o
   assert.equal(html.includes('class="nav-tabs-wrapper"'), false);
   assert.equal(html.includes('id="home-expiration-footer"'), false);
   assert.match(css, /\.header-actions\s*\{[^}]*flex-wrap:\s*wrap/);
-  assert.match(css, /\.profile-card-name\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(css, /\.profile-card-name\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(css, /\.epg-content-panel\s*\{[^}]*min-width:\s*0/);
   assert.match(css, /\.player-epg-card\.player-epg-maximized\s*\{/);
   assert.match(css, /\.sidebar-item-row\s*\{/);
@@ -1449,14 +1454,19 @@ await test('Filmes exibem modal com sinopse enriquecida, thumb e trailer embutid
   const cleaned = cleanMediaTitle('A Freira 2 (2023) [FHD] Dual');
   assert.deepEqual(cleaned, { title: 'A Freira 2', year: '2023' });
 
-  const adoroParsed = parseAdoroCinemaHtml(`
-    <html><head>
-      <meta property="og:image" content="https://img.adorocinema.com/poster.jpg" />
-      <script type="application/ld+json">{"description":"Sinopse oficial obtida do AdoroCinema."}</script>
-    </head></html>
-  `);
-  assert.equal(adoroParsed.poster, 'https://img.adorocinema.com/poster.jpg');
-  assert.equal(adoroParsed.synopsis, 'Sinopse oficial obtida do AdoroCinema.');
+  const cinemetaPoster = await resolveOfficialCinemetaPoster(
+    { name: 'A Freira 2 (2023)', type: 'movie' },
+    {
+      useCache: false,
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt10160976', name: 'The Nun II', releaseInfo: '2023', poster: 'https://images.metahub.space/poster/small/tt10160976/img' }] };
+        }
+        return {};
+      }
+    }
+  );
+  assert.equal(cinemetaPoster, 'https://images.metahub.space/poster/small/tt10160976/img');
 
   const ytTrailer = await resolveTrailerPlayback({ name: 'Teste', trailer: 'QF-oyCwaArU' }, null);
   assert.equal(ytTrailer.type, 'youtube');
@@ -3349,7 +3359,7 @@ await test('Clique no canal inicia em modo embutido (lista + player + EPG) e man
   // 1. playChannel sincroniza layout dividido (lista + player + EPG) ANTES de playStream e evita fullscreen acidental
   const playChIdx = appJs.indexOf('  playChannel(item, opts = {})');
   assert.ok(playChIdx >= 0);
-  const playChSlice = appJs.slice(playChIdx, playChIdx + 2200);
+  const playChSlice = appJs.slice(playChIdx, playChIdx + 3200);
   assert.ok(playChSlice.indexOf('this.syncBrowseViewLayout()') < playChSlice.indexOf('this.player.playStream('));
   assert.match(appJs, /_suppressAutoFullscreenUntil/);
   assert.match(appJs, /android-fullscreen-changed/);
@@ -3857,7 +3867,7 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   assert.match(playerJs, /WEBGL_FROZEN/);
   assert.match(playerJs, /WEBGL_GL_ERROR/);
   assert.match(playerJs, /WEBGL_TOO_SLOW/);
-  assert.match(swJs, /CACHE_NAME\s*=\s*'fluistream-v2\.1\.0'/);
+  assert.match(swJs, /CACHE_NAME\s*=\s*'fluistream-v2\.2\.0'/);
 
   // Desktop Windows LibVLC & WebView2 VSR (zero-copy D3D11 only, no CPU sharpen/postproc)
   const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
@@ -5973,98 +5983,58 @@ await test('Bug 4b: playChannel mantém cursor/foco na mídia exata (Live, Filme
   assert.equal(mockDoc.activeElement, otherBtn);
 });
 
-await test('Bug 6: Sinopse de filme/série preserva capa original e ignora banner promocional do AdoroCinema / cache envenenado', async () => {
+await test('Bug 6: Sinopse de filme/série preserva capa original, remove AdoroCinema, valida Cinemeta e migra cache v2', async () => {
   const vm = await import('node:vm');
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  for (const rel of ['js/media-metadata.js', 'js/app.js']) {
+  for (const rel of ['js/media-metadata.js', 'js/xtream-api.js', 'js/app.js']) {
     const webFile = readFileSync(resolve(rootDir, 'src/web', rel), 'utf8');
     const androidFile = readFileSync(resolve(rootDir, 'src/android/app/src/main/assets/web', rel), 'utf8');
     assert.equal(androidFile, webFile, `Asset Android ${rel} deve estar sincronizado`);
+    assert.equal(/adorocinema/i.test(webFile), false, `${rel} não deve conter referências ao AdoroCinema`);
   }
 
-  // 1. parseAdoroCinemaHtml descarta título de busca e texto de "não encontramos nada"
-  const emptySearchHtml = `
-    <html><head>
-      <meta property="og:title" content="Pesquisa - AdoroCinema" />
-      <meta property="og:image" content="https://cdn.ad/missao-resgate-de-natal.jpg" />
-    </head><body>
-      <div class="content-txt">Ops! Parece que não encontramos nada para "My Hero Academia: O Filme - 2 Heróis 2018"</div>
-      <img class="thumbnail-img" src="https://cdn.ad/missao-resgate-de-natal.jpg" />
-    </body></html>
-  `;
-  const parsedEmpty = parseAdoroCinemaHtml(emptySearchHtml);
-  assert.equal(parsedEmpty.title, '');
-  assert.equal(parsedEmpty.synopsis, '');
-
-  // 2. Filme COM capa original: resolveMediaMetadata nunca substitui logo original por banner de busca
+  // 1. Filme COM capa original: resolveMediaMetadata nunca substitui logo original por Cinemeta
   const marioOrigPoster = 'https://iptv.example/posters/super-mario-bros-2023.jpg';
   const marioMeta = await resolveMediaMetadata(
     { id: 'mov_mario_orig', name: 'Super Mario Bros.: O Filme (2023)', type: 'movie', logo: marioOrigPoster },
     {
-      fetchText: async () => emptySearchHtml,
-      fetchJson: async () => ({})
+      lang: 'pt-BR',
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt6718170', name: 'The Super Mario Bros. Movie', releaseInfo: '2023', poster: 'https://images.metahub.space/poster/small/tt6718170/img' }] };
+        }
+        return {};
+      }
     }
   );
   assert.equal(marioMeta.poster, marioOrigPoster);
   assert.equal(marioMeta.synopsis, '');
 
-  // 3. Filme SEM capa original: ignora banner do /pesquisar/ se nenhum link corresponder ao título
-  let detailFetched = false;
-  const noMatchMeta = await resolveMediaMetadata(
-    { id: 'mov_mha_nologo', name: 'My Hero Academia: O Filme - 2 Heróis (2018)', type: 'movie', logo: '' },
+  // 2. Título curto/ambíguo sem ano (ex: "(A)mar") não deve dar falso positivo em "Scenes from a Marriage"
+  const shortAmbigPoster = await resolveOfficialCinemetaPoster(
+    { id: 'sr_amar', seriesTitle: '(A)mar', type: 'series' },
     {
-      fetchText: async (url) => {
-        if (url.includes('/pesquisar/')) {
-          return `
-            <html><body>
-              <img class="thumbnail-img" src="https://cdn.ad/missao-resgate-de-natal.jpg" />
-              <div class="content-txt">Ops! Parece que não encontramos nada para "My Hero Academia"</div>
-              <a href="/filmes/filme-999999/">Missão Resgate de Natal</a>
-            </body></html>
-          `;
-        }
-        detailFetched = true;
-        return '';
-      },
-      fetchJson: async () => ({})
+      useCache: false,
+      fetchJson: async () => ({
+        metas: [{ id: 'tt12682218', name: 'Scenes from a Marriage', releaseInfo: '2021', poster: 'https://images.metahub.space/poster/small/tt12682218/img' }]
+      })
     }
   );
-  assert.equal(detailFetched, false, 'Não deve abrir página de detalhe de filme não relacionado');
-  assert.equal(noMatchMeta.poster, '');
-  assert.equal(noMatchMeta.synopsis, '');
+  assert.equal(shortAmbigPoster, '', 'Não deve aceitar falso positivo para título curto ambíguo');
 
-  // 4. Filme SEM capa original COM link correspondente: usa apenas capa/sinopse da página de detalhe validada
-  const validMeta = await resolveMediaMetadata(
-    { id: 'mov_mha_ok', name: 'My Hero Academia: 2 Heróis (2018)', type: 'movie', logo: '' },
+  // 3. Título traduzido PT-BR -> EN sem ano é aceito quando não é ambíguo
+  const zomPoster = await resolveOfficialCinemetaPoster(
+    { id: 'sr_zom100', seriesTitle: '100 Coisas para Fazer Antes de Virar Zumbi', type: 'series' },
     {
-      fetchText: async (url) => {
-        if (url.includes('/pesquisar/')) {
-          return `
-            <html><body>
-              <img class="thumbnail-img" src="https://cdn.ad/missao-resgate-de-natal.jpg" />
-              <a href="/filmes/filme-111111/">Missão Resgate de Natal</a>
-              <a href="/filmes/filme-266450/">My Hero Academia: 2 Heróis</a>
-            </body></html>
-          `;
-        }
-        if (url.includes('/filmes/filme-266450/')) {
-          return `
-            <html><head>
-              <meta property="og:title" content="My Hero Academia: 2 Heróis" />
-              <meta property="og:image" content="https://img.adorocinema.com/mha-2-herois.jpg" />
-              <script type="application/ld+json">{"name":"My Hero Academia: 2 Heróis","description":"Deku e All Might visitam a I-Expo em uma ilha científica."}</script>
-            </head></html>
-          `;
-        }
-        return '';
-      },
-      fetchJson: async () => ({})
+      useCache: false,
+      fetchJson: async () => ({
+        metas: [{ id: 'tt25811262', name: 'Zom 100: Bucket List of the Dead', releaseInfo: '2023', poster: 'http://images.metahub.space/poster/small/tt25811262/img' }]
+      })
     }
   );
-  assert.equal(validMeta.poster, 'https://img.adorocinema.com/mha-2-herois.jpg');
-  assert.equal(validMeta.synopsis, 'Deku e All Might visitam a I-Expo em uma ilha científica.');
+  assert.equal(zomPoster, 'https://images.metahub.space/poster/small/tt25811262/img');
 
-  // 5. app.js protege openMovieDetailModal / openSeriesDetailModal contra sobrescrita e limpa cache envenenado
+  // 4. app.js protege openMovieDetailModal / openSeriesDetailModal contra sobrescrita e migra cache v1 -> v2
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
   assert.match(appJs, /const hasOriginalPoster = Boolean\(series\.logo && series\.logo !== 'assets\/logo\.svg' && !series\._logoFailed\);\s*if \(!hasOriginalPoster && meta\.poster\)/);
   assert.match(appJs, /const hasOriginalPoster = Boolean\(movie\.logo && movie\.logo !== 'assets\/logo\.svg' && !movie\._logoFailed\);\s*if \(!hasOriginalPoster && meta\.poster\)/);
@@ -6082,7 +6052,8 @@ await test('Bug 6: Sinopse de filme/série preserva capa original e ignora banne
     }
   }
   const store = new Map([
-    ['flui_poster_cache_v1', JSON.stringify([
+    ['flui_poster_cache_v1', JSON.stringify([['movie:antigo', 'https://cdn.ad/antigo.jpg']])],
+    ['flui_poster_cache_v2', JSON.stringify([
       ['movie:super mario bros', 'https://cdn.ad/missao-resgate-de-natal.jpg'],
       ['movie:my hero academia', 'https://cdn.ad/missao-resgate-de-natal.jpg'],
       ['movie:shrek', 'https://cdn.ad/missao-resgate-de-natal.jpg'],
@@ -6092,10 +6063,12 @@ await test('Bug 6: Sinopse de filme/série preserva capa original e ignora banne
   ]);
   const fakeLs = {
     getItem: (k) => store.get(k) ?? null,
-    setItem: (k, v) => store.set(k, String(v))
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
   };
   const Loader = vm.runInNewContext(`(class Loader { ${loadSrc} })`, { localStorage: fakeLs });
   const healed = new Loader()._loadPosterCache();
+  assert.equal(store.has('flui_poster_cache_v1'), false, 'Cache legado v1 deve ser removido');
   assert.equal(healed.has('movie:super mario bros'), false);
   assert.equal(healed.has('movie:my hero academia'), false);
   assert.equal(healed.has('movie:shrek'), false);
@@ -6103,7 +6076,7 @@ await test('Bug 6: Sinopse de filme/série preserva capa original e ignora banne
   assert.equal(healed.get('live:globo'), 'https://cdn.tv/globo.png');
 });
 
-await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCinema para filmes/séries e evita Wikipedia/proxies em 404', async () => {
+await test('Fallback sob demanda por erro not-found usa exclusivamente Cinemeta para filmes/séries e respeita diretiva de idioma', async () => {
   // 1. Classificação de erros de carregamento de imagem
   for (const status of [400, 404, 410, 451]) {
     const cls = classifyImageLoadFailure({ status, contentType: 'text/html', contentLength: 100, error: '' });
@@ -6125,50 +6098,101 @@ await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCine
     assert.equal(cls.canTryProxy, true);
   }
 
-  // 2. Validação de poster AdoroCinema e extração priorizada
-  assert.equal(isValidAdoroCinemaPosterUrl('https://br.web.img3.acsta.net/c_310_420/medias/nmedia/empty_photo.jpg'), '');
-  assert.equal(isValidAdoroCinemaPosterUrl('https://www.adorocinema.com/skin/logo.svg'), '');
+  // 2. Validação de poster Cinemeta e bloqueio para live
+  assert.equal(isValidCinemetaPosterUrl('https://images.metahub.space/poster/small/empty_photo.jpg'), '');
+  assert.equal(isValidCinemetaPosterUrl('https://images.metahub.space/logo.svg'), '');
   assert.equal(
-    isValidAdoroCinemaPosterUrl('http://br.web.img3.acsta.net/pictures/23/04/05/12/34/567890.jpg'),
-    'https://br.web.img3.acsta.net/pictures/23/04/05/12/34/567890.jpg'
+    isValidCinemetaPosterUrl('http://images.metahub.space/poster/small/tt0816692/img'),
+    'https://images.metahub.space/poster/small/tt0816692/img'
   );
-  const parsedDetail = parseAdoroCinemaHtml(`
-    <html><head>
-      <meta content="https://br.web.img2.acsta.net/og-fallback.jpg" property="og:image" />
-      <script type="application/ld+json">{"name":"Interestelar","image":["https://br.web.img3.acsta.net/empty_photo.jpg"]}</script>
-    </head><body>
-      <img alt="Interestelar" class="thumbnail-img" data-src="http://br.web.img3.acsta.net/official-poster.jpg" />
-    </body></html>
-  `);
-  assert.equal(parsedDetail.poster, 'https://br.web.img3.acsta.net/official-poster.jpg');
+  assert.equal(await resolveOfficialCinemetaPoster({ id: 'ch_1', name: 'ESPN', type: 'live' }, {
+    fetchJson: async () => { throw new Error('Não deve buscar Cinemeta para canal ao vivo'); }
+  }), '');
 
-  // 3. resolveOfficialAdoroCinemaPoster: retry sem ano e bloqueio para live
-  const seenUrls = [];
-  const moviePoster = await resolveOfficialAdoroCinemaPoster(
-    { id: 'mv_inter', name: 'Interestelar (2014) [DUBLADO]', type: 'movie' },
+  // 3. Diretiva de idioma: normalizeMetadataLang + translateSynopsis nunca traduz para EN
+  assert.equal(normalizeMetadataLang('pt-BR'), 'pt');
+  assert.equal(normalizeMetadataLang('es'), 'es');
+  assert.equal(normalizeMetadataLang('en-US'), 'en');
+  assert.equal(
+    await translateSynopsis('Original English text.', 'en-US', async () => {
+      throw new Error('Não deve chamar tradutor quando idioma é inglês');
+    }),
+    'Original English text.'
+  );
+
+  // 4. resolveMediaMetadata:
+  //    - en-US: retorna sinopse EN da Cinemeta sem traduzir e usa iTunes US / Wikipedia EN
+  const enSeenUrls = [];
+  let enTranslateCalls = 0;
+  const enMeta = await resolveMediaMetadata(
+    { id: 'mv_lang_en', name: 'Inception (2010)', type: 'movie', logo: '', _logoFailed: true },
     {
-      useCache: false,
-      fetchText: async (url) => {
-        seenUrls.push(url);
-        if (url.includes('2014')) return '<html><body>sem resultados</body></html>';
-        if (url.includes('/pesquisar/')) {
-          return '<html><body><a href="/filmes/filme-114782/">Interestelar</a></body></html>';
+      lang: 'en-US',
+      translateText: async (txt) => { enTranslateCalls++; return `TRANSLATED:${txt}`; },
+      fetchJson: async (url) => {
+        enSeenUrls.push(url);
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt1375666', name: 'Inception', releaseInfo: '2010', poster: 'https://images.metahub.space/poster/small/tt1375666/img' }] };
         }
-        if (url.includes('/filmes/filme-114782/')) {
-          return '<html><head><meta property="og:title" content="Interestelar" /><meta property="og:image" content="https://br.web.img3.acsta.net/interestelar.jpg" /></head></html>';
+        if (url.includes('v3-cinemeta.strem.io/meta/movie/tt1375666.json')) {
+          return { meta: { imdbRating: '8.8', runtime: '148 min', genre: ['Sci-Fi'], description: 'A thief who steals corporate secrets.' } };
         }
-        return '';
+        return {};
       }
     }
   );
-  assert.equal(moviePoster, 'https://br.web.img3.acsta.net/interestelar.jpg');
-  assert.equal(seenUrls.some(u => u.includes('2014')), true);
-  assert.equal(seenUrls.some(u => !u.includes('2014') && u.includes('/pesquisar/')), true);
-  assert.equal(await resolveOfficialAdoroCinemaPoster({ id: 'ch_1', name: 'ESPN', type: 'live' }, {
-    fetchText: async () => { throw new Error('Não deve buscar AdoroCinema para canal ao vivo'); }
-  }), '');
+  assert.equal(enMeta.poster, 'https://images.metahub.space/poster/small/tt1375666/img');
+  assert.equal(enMeta.synopsis, 'A thief who steals corporate secrets.');
+  assert.equal(enTranslateCalls, 0, 'Em en-US não deve traduzir sinopse');
+  assert.equal(enSeenUrls.some(u => u.includes('country=US&lang=en_us')), true);
+  assert.equal(enSeenUrls.some(u => u.includes('pt.wikipedia.org') || u.includes('es.wikipedia.org')), false);
 
-  // 4. resolveMediaMetadata não usa capas de iTunes/TVMaze/Wikipedia e não chama Wikipedia para live
+  //    - pt-BR: traduz sinopse EN da Cinemeta quando iTunes BR não retorna sinopse
+  let ptTranslateArg = null;
+  const ptMeta = await resolveMediaMetadata(
+    { id: 'mv_lang_pt', name: 'Um Sonho de Liberdade (1994)', type: 'movie', logo: '', _logoFailed: true },
+    {
+      lang: 'pt-BR',
+      translateText: async (txt, lang) => { ptTranslateArg = { txt, lang }; return 'Um banqueiro condenado à prisão de Shawshank.'; },
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt0111161', name: 'The Shawshank Redemption', releaseInfo: '1994', poster: 'https://images.metahub.space/poster/small/tt0111161/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/movie/tt0111161.json')) {
+          return { meta: { imdbRating: '9.3', runtime: '142 min', description: 'Two imprisoned men bond over years.' } };
+        }
+        return {};
+      }
+    }
+  );
+  assert.deepEqual(ptTranslateArg, { txt: 'Two imprisoned men bond over years.', lang: 'pt' });
+  assert.equal(ptMeta.synopsis, 'Um banqueiro condenado à prisão de Shawshank.');
+
+  //    - es: usa iTunes ES e traduz fallback EN para ES
+  const esSeenUrls = [];
+  let esTranslateArg = null;
+  const esMeta = await resolveMediaMetadata(
+    { id: 'sr_lang_es', name: 'Breaking Bad (2008)', type: 'series', logo: '', _logoFailed: true },
+    {
+      lang: 'es',
+      translateText: async (txt, lang) => { esTranslateArg = { txt, lang }; return 'Un profesor de química fabrica metanfetamina.'; },
+      fetchJson: async (url) => {
+        esSeenUrls.push(url);
+        if (url.includes('v3-cinemeta.strem.io/catalog/series/top/search=')) {
+          return { metas: [{ id: 'tt0903747', name: 'Breaking Bad', releaseInfo: '2008', poster: 'https://images.metahub.space/poster/small/tt0903747/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/series/tt0903747.json')) {
+          return { meta: { imdbRating: '9.5', description: 'A chemistry teacher turns to cooking meth.' } };
+        }
+        return {};
+      }
+    }
+  );
+  assert.equal(esSeenUrls.some(u => u.includes('country=ES&lang=es_es')), true);
+  assert.deepEqual(esTranslateArg, { txt: 'A chemistry teacher turns to cooking meth.', lang: 'es' });
+  assert.equal(esMeta.synopsis, 'Un profesor de química fabrica metanfetamina.');
+
+  // 5. resolveMediaMetadata não usa capas de iTunes/TVMaze/Wikipedia e não chama Wikipedia para live
   let wikiCalledForLive = false;
   const liveMeta = await resolveMediaMetadata(
     { id: 'lv_unknown_xyz', name: 'Canal Regional Inexistente 999', type: 'live', logo: '' },
@@ -6182,10 +6206,10 @@ await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCine
   assert.equal(wikiCalledForLive, false, 'Live não deve consultar Wikipedia');
   assert.equal(liveMeta.poster, '');
 
-  const movieNoAdoro = await resolveMediaMetadata(
+  const movieOnlyItunes = await resolveMediaMetadata(
     { id: 'mv_only_itunes', name: 'Filme Exclusivo Teste (2022)', type: 'movie', logo: '', _logoFailed: true },
     {
-      fetchText: async () => '',
+      lang: 'pt-BR',
       fetchJson: async (url) => {
         if (url.includes('itunes.apple.com')) {
           return {
@@ -6202,13 +6226,14 @@ await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCine
       }
     }
   );
-  assert.equal(movieNoAdoro.poster, '', 'Capa não deve vir do iTunes');
-  assert.equal(movieNoAdoro.synopsis, 'Sinopse do iTunes válida.');
+  assert.equal(movieOnlyItunes.poster, '', 'Capa não deve vir do iTunes');
+  assert.equal(movieOnlyItunes.synopsis, 'Sinopse do iTunes válida.');
 
-  const seriesNoAdoro = await resolveMediaMetadata(
+  const seriesOnlyTvmaze = await resolveMediaMetadata(
     { id: 'sr_only_tvmaze', name: 'Serie Exclusiva Teste (2021)', type: 'series', logo: '', _logoFailed: true },
     {
-      fetchText: async () => '',
+      lang: 'pt-BR',
+      translateText: async (txt) => `PT:${txt}`,
       fetchJson: async (url) => {
         if (url.includes('tvmaze.com')) {
           return {
@@ -6223,10 +6248,10 @@ await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCine
       }
     }
   );
-  assert.equal(seriesNoAdoro.poster, '', 'Capa não deve vir do TVMaze');
-  assert.equal(seriesNoAdoro.synopsis, 'Sinopse TVMaze válida.');
+  assert.equal(seriesOnlyTvmaze.poster, '', 'Capa não deve vir do TVMaze');
+  assert.equal(seriesOnlyTvmaze.synopsis, 'PT:Sinopse TVMaze válida.');
 
-  // 5. Fluxo handleMediaImageError em app.js: 404 pula proxy; 403 tenta proxy; _enqueuePosterPreload ignora live
+  // 6. Fluxo handleMediaImageError em app.js: 404 pula proxy; 403 tenta proxy; _enqueuePosterPreload ignora live
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
   const extractMethod = (name) => {
@@ -6283,7 +6308,7 @@ await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCine
     preloaded.push(...batch.map(x => ({ id: x.id, isSeries })));
   };
 
-  // 404 -> pula proxy e enfileira AdoroCinema para filme
+  // 404 -> pula proxy e enfileira Cinemeta para filme
   probeResp = { status: 404, contentType: 'text/html', contentLength: 10, error: '' };
   const mv404 = { id: 'm404', name: 'Matrix (1999)', type: ItemType.MOVIE, logo: 'https://cdn.iptv/404.jpg' };
   const img404 = makeImg(mv404.logo);
@@ -6314,6 +6339,24 @@ await test('Fallback sob demanda por erro not-found usa exclusivamente AdoroCine
     hReal._posterPreloadQueue.map(t => `${t.kind}:${t.entry.id}`),
     ['movie:mv_1', 'series:sr_1']
   );
+
+  // 7. XtreamApi.fetchSeriesCoverMap() indexa capa oficial da série
+  const xt = new XtreamApi('http://iptv.local:8080', 'u', 'p');
+  xt._fetchJsonEndpoint = async () => ([
+    { series_id: 101, name: '13 Reasons Why (2017)', cover: 'http://cdn.iptv/13rw-poster.jpg', rating_5based: 3.75, plot: 'Hannah Baker leaves tapes.' },
+    { series_id: 102, name: 'Breaking Bad', cover: 'https://cdn.iptv/bb-poster.jpg', rating: '9.5' }
+  ]);
+  const coverMap = await xt.fetchSeriesCoverMap();
+  assert.ok(coverMap instanceof Map);
+  assert.equal(coverMap.get('13reasonswhy')?.cover, 'http://cdn.iptv/13rw-poster.jpg');
+  assert.equal(coverMap.get('13reasonswhy')?.seriesId, '101');
+  assert.equal(coverMap.get('13reasonswhy')?.rating, '7.5');
+  assert.equal(coverMap.get('breakingbad')?.cover, 'https://cdn.iptv/bb-poster.jpg');
+
+  // 8. app.js possui _ensureXtreamSeriesCoverMap e _lookupXtreamSeriesRecord aplicados em groupSeriesItems
+  assert.ok(appJs.includes('_ensureXtreamSeriesCoverMap'), 'app.js deve implementar _ensureXtreamSeriesCoverMap');
+  assert.ok(appJs.includes('_lookupXtreamSeriesRecord'), 'app.js deve implementar _lookupXtreamSeriesRecord');
+  assert.ok(appJs.includes('resolveOfficialCinemetaPoster'), 'app.js deve usar resolveOfficialCinemetaPoster');
 
   // 6. Verificações nativas C#/Kotlin e sincronia Android/Web
   for (const rel of ['js/m3u-parser.js', 'js/network.js', 'js/media-metadata.js', 'js/app.js', 'index.html']) {
@@ -6423,6 +6466,10 @@ await test('Modal de sinopse (filme/série) exibe spinner nativo sem texto enqua
       _getPosterCacheKey(e) { return 'movie:' + e.id; }
       _savePosterCache() {}
       _applyResolvedPosterToDom() {}
+      updateDetailModalFavButton() {}
+      updateMovieWatchedButton() {}
+      updateSeasonWatchedButton() {}
+      syncEpisodeNavButtons() {}
       ${extractMethod('setDetailModalLoading')}
       ${extractMethod('openMovieDetailModal')}
     };`
@@ -8396,6 +8443,708 @@ await test('Lightweight Web Hot-Update deve expor assets web patch, Safety Gate 
     sha256(resolve(rootDir, 'src/web/js/version.js')),
     'SHA-256 divergente para js/version.js'
   );
+});
+
+console.log('\n--- 43. Feature 1 (Resume Playback) & Feature 2 (Avatares WebP + Cards de Perfil) ---');
+
+await test('StorageService deve isolar progresso por perfil, validar faixa 10s..95%, limpar item e limpar ao excluir perfil', async () => {
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    get length() { return store.size; },
+    key(i) { return Array.from(store.keys())[i] ?? null; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+    clear() { store.clear(); }
+  };
+  try {
+    const svc = new StorageService();
+    svc.saveProfile({ id: 'prof_a', name: 'Perfil A' });
+    svc.saveProfile({ id: 'prof_b', name: 'Perfil B' });
+
+    // Isolamento entre perfis
+    svc.setActiveProfileId('prof_a');
+    svc.saveWatchProgress('movie_10', 120, 1000);
+    svc.setActiveProfileId('prof_b');
+    assert.equal(svc.getWatchProgress('movie_10'), null, 'prof_b não deve ver progresso de prof_a');
+    svc.saveWatchProgress('movie_10', 480, 1000);
+    assert.equal(svc.getWatchProgress('movie_10')?.posSec, 480);
+    svc.setActiveProfileId('prof_a');
+    assert.equal(svc.getWatchProgress('movie_10')?.posSec, 120);
+
+    // Fronteiras de isResumableProgress (10s <= pos < 95%)
+    assert.equal(isResumableProgress(null), false);
+    assert.equal(isResumableProgress({ posSec: 0, durSec: 1000 }), false);
+    assert.equal(isResumableProgress({ posSec: 9.9, durSec: 1000 }), false);
+    assert.equal(isResumableProgress({ posSec: 10, durSec: 1000 }), true);
+    assert.equal(isResumableProgress({ posSec: 500, durSec: 1000 }), true);
+    assert.equal(isResumableProgress({ posSec: 949, durSec: 1000 }), true);
+    assert.equal(isResumableProgress({ posSec: 950, durSec: 1000 }), false);
+    assert.equal(isResumableProgress({ posSec: 1000, durSec: 1000 }), false);
+    assert.equal(svc.isResumableProgress({ posSec: 45, durSec: 0 }), true);
+
+    // clearWatchProgress remove apenas do perfil ativo
+    svc.clearWatchProgress('movie_10');
+    assert.equal(svc.getWatchProgress('movie_10'), null);
+    svc.setActiveProfileId('prof_b');
+    assert.equal(svc.getWatchProgress('movie_10')?.posSec, 480);
+
+    // deleteProfile remove progresso associado
+    await svc.deleteProfile('prof_b');
+    assert.equal(store.has('fluistream_watch_progress_prof_b_movie_10'), false);
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});
+
+await test('VideoPlayerController deve repassar startTimeSec para HLS, native video, Desktop VLC e Android Bridge', async () => {
+  const prevWin = globalThis.window;
+  try {
+    // 1. Desktop VLC
+    const posted = [];
+    globalThis.window = {
+      chrome: { webview: { postMessage: (msg) => posted.push(typeof msg === 'string' ? JSON.parse(msg) : msg) } }
+    };
+    const vlcCtrl = new VideoPlayerController(null, null);
+    await vlcCtrl.playStream({ id: 'm1', name: 'Filme', type: 'movie', url: 'http://x/m1.mp4' }, '', 'auto', 'vlc', { startTimeSec: 185 });
+    const playMsg = posted.find(m => m.action === 'PLAY');
+    assert.equal(playMsg?.startTimeSec, 185);
+
+    // 2. Android Bridge + handleAndroidTime
+    let androidStartMs = -1;
+    let receivedTime = null;
+    globalThis.window = {
+      androidBridge: {
+        setAutoReconnectConfig() {},
+        setFallbackUrls() {},
+        setImageBoost() {},
+        setPendingStartPositionMs(ms) { androidStartMs = ms; },
+        playStream() {},
+        updatePlayerLayout() {}
+      }
+    };
+    const andCtrl = new VideoPlayerController(null, null);
+    andCtrl.onTimeUpdate = (t) => { receivedTime = t; };
+    await andCtrl.playStream({ id: 'm2', name: 'Filme 2', type: 'movie', url: 'http://x/m2.mp4' }, '', 'auto', 'hls', { startTimeSec: 92 });
+    assert.equal(androidStartMs, 92000);
+    andCtrl.handleAndroidTime(95, 600, 95 / 600, true);
+    assert.equal(receivedTime?.currentTime, 95);
+    assert.equal(receivedTime?.duration, 600);
+
+    // 3. HTML5 HLS startPosition
+    let hlsConfig = null;
+    globalThis.window = {
+      addEventListener() {},
+      removeEventListener() {},
+      Hls: class FakeHls {
+        static isSupported() { return true; }
+        static Events = { AUDIO_TRACKS_UPDATED: 'a', AUDIO_TRACK_SWITCHED: 'b', SUBTITLE_TRACKS_UPDATED: 'c', SUBTITLE_TRACK_SWITCH: 'd', MANIFEST_PARSED: 'e', ERROR: 'f' };
+        static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
+        constructor(cfg) { hlsConfig = cfg; }
+        loadSource() {}
+        attachMedia() {}
+        on() {}
+        destroy() {}
+      }
+    };
+    const fakeVideo = {
+      style: {},
+      readyState: 1,
+      duration: 600,
+      currentTime: 0,
+      playbackRate: 1,
+      addEventListener() {},
+      removeEventListener() {},
+      removeAttribute() {},
+      load() {},
+      play() { return Promise.resolve(); },
+      pause() {}
+    };
+    const hlsCtrl = new VideoPlayerController(fakeVideo, null);
+    await hlsCtrl.playStream({ id: 'm3', name: 'Filme 3', type: 'movie', url: 'http://x/m3.m3u8' }, '', 'hls', 'hls', { startTimeSec: 210 });
+    assert.equal(hlsConfig?.startPosition, 210);
+
+    // 4. HTML5 native video seek on loadedmetadata
+    globalThis.window = { addEventListener() {}, removeEventListener() {} };
+    const listeners = new Map();
+    const nativeVideo = {
+      style: {},
+      readyState: 1,
+      duration: 500,
+      currentTime: 0,
+      playbackRate: 1,
+      addEventListener(evt, fn) { listeners.set(evt, fn); },
+      removeEventListener() {},
+      removeAttribute() {},
+      load() {},
+      play() { return Promise.resolve(); },
+      pause() {}
+    };
+    const nativeCtrl = new VideoPlayerController(nativeVideo, null);
+    await nativeCtrl.playStream({ id: 'm4', name: 'Filme 4', type: 'movie', url: 'http://x/m4.mp4' }, '', 'direct', 'hls', { startTimeSec: 120 });
+    listeners.get('loadedmetadata')?.();
+    assert.equal(nativeVideo.currentTime, 120);
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+
+await test('Avatares WebP embutidos, sw.js, cards de perfil sem nowrap e sincronia Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  assert.equal(PROFILE_AVATARS.length, 12);
+  assert.equal(getProfileAvatarById('flame-blade')?.src, 'assets/avatars/avatar-flame-blade.webp');
+  assert.equal(resolveProfileAvatarSrc('👤'), '');
+
+  const swJs = readFileSync(resolve(rootDir, 'src/web/sw.js'), 'utf8');
+  assert.ok(swJs.includes('./js/avatars.js'), 'sw.js deve cachear js/avatars.js');
+
+  for (const av of PROFILE_AVATARS) {
+    const webFile = resolve(rootDir, 'src/web', av.src);
+    const androidFile = resolve(rootDir, 'src/android/app/src/main/assets/web', av.src);
+    const bytes = readFileSync(webFile);
+    assert.equal(bytes.subarray(0, 4).toString('ascii'), 'RIFF', `${av.src} deve começar com RIFF`);
+    assert.equal(bytes.subarray(8, 12).toString('ascii'), 'WEBP', `${av.src} deve conter assinatura WEBP`);
+    assert.ok(bytes.length < 50 * 1024, `${av.src} deve ser menor que 50 KB (atual: ${bytes.length})`);
+    assert.equal(sha256(androidFile), sha256(webFile), `SHA-256 divergente para ${av.src}`);
+    assert.ok(swJs.includes(`./${av.src}`), `sw.js deve cachear ./${av.src}`);
+  }
+
+  for (const rel of ['js/avatars.js', 'js/storage.js', 'js/player.js', 'sw.js', 'index.html', 'css/style.css', 'js/app.js', 'js/localization.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  for (const id of ['modal-resume-playback', 'btn-resume-continue', 'btn-resume-restart', 'import-avatar-picker', 'edit-avatar-picker', 'header-profile-avatar']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html deve conter #${id}`);
+  }
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const profNameRule = css.match(/(?:^|\r?\n)\.profile-card-name\s*\{[^}]*\}/);
+  assert.ok(profNameRule, 'style.css deve definir .profile-card-name');
+  assert.doesNotMatch(profNameRule[0], /white-space:\s*nowrap/);
+  const profSubRule = css.match(/(?:^|\r?\n)\.profile-card-sub\s*\{[^}]*\}/);
+  assert.ok(profSubRule, 'style.css deve definir .profile-card-sub');
+  assert.doesNotMatch(profSubRule[0], /white-space:\s*nowrap/);
+
+  const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+  assert.ok(mainFormCs.includes(':start-time='), 'MainForm.cs deve passar :start-time= ao LibVLC');
+  const bridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
+  assert.ok(bridgeKt.includes('fun setPendingStartPositionMs'), 'NativeBridge.kt deve expor setPendingStartPositionMs');
+  const managerKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
+  assert.ok(managerKt.includes('emitVodProgressSnapshot'), 'VideoPlayerManager.kt deve reportar progresso VOD');
+  const mainActKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
+  assert.ok(mainActKt.includes('handleAndroidTimeUpdate'), 'MainActivity.kt deve encaminhar onTimeUpdate para JS');
+});
+
+console.log('\n--- 44. Feature 3: Sinopse + Nota IMDb e Estrelas para Filmes e Séries ---');
+
+await test('normalizeRating10, getRatingStarBreakdown e parseImdbRatingFromHtml convertem notas e estrelas corretamente', () => {
+  assert.equal(normalizeRating10('8.4'), '8.4');
+  assert.equal(normalizeRating10('8,6/10'), '8.6');
+  assert.equal(normalizeRating10(4.2, 5), '8.4');
+  assert.equal(normalizeRating10('0'), '');
+  assert.equal(normalizeRating10('invalid'), '');
+  assert.equal(normalizeRating10(11, 10), '');
+
+  assert.deepEqual(getRatingStarBreakdown('8.4'), { score10: 8.4, scoreText: '8.4', stars5: 4, full: 4, half: 0, empty: 1 });
+  assert.deepEqual(getRatingStarBreakdown('7.0'), { score10: 7, scoreText: '7.0', stars5: 3.5, full: 3, half: 1, empty: 1 });
+  assert.deepEqual(getRatingStarBreakdown('9.6'), { score10: 9.6, scoreText: '9.6', stars5: 5, full: 5, half: 0, empty: 0 });
+  assert.equal(getRatingStarBreakdown(''), null);
+
+  const imdbHtml = `<script type="application/ld+json">{"@type":"Movie","aggregateRating":{"ratingValue":"8.7","bestRating":10}}</script>`;
+  assert.equal(parseImdbRatingFromHtml(imdbHtml), '8.7');
+});
+
+await test('resolveMediaMetadata obtém nota IMDb real via Cinemeta (incluindo títulos PT->EN) e Xtream getSeriesInfo', async () => {
+  const daVinciOrigPoster = 'https://iptv.example/posters/codigo-da-vinci.jpg';
+  const movieMeta = await resolveMediaMetadata(
+    { id: 'cin_mov_1', name: 'O Código Da Vinci (2006)', type: 'movie', logo: daVinciOrigPoster, desc: 'Um assassinato no Louvre.' },
+    {
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt0382625', name: 'The Da Vinci Code', releaseInfo: '2006', poster: 'https://images.metahub.space/poster/small/tt0382625/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/movie/tt0382625.json')) {
+          return { meta: { imdbRating: '6.7', runtime: '149 min', genre: ['Mystery', 'Thriller'], description: 'English synopsis.', poster: 'https://images.metahub.space/poster/small/tt0382625/img' } };
+        }
+        return {};
+      },
+      fetchText: async () => ''
+    }
+  );
+  assert.equal(movieMeta.rating, '6.7');
+  assert.equal(movieMeta.duration, '149 min');
+  assert.equal(movieMeta.poster, daVinciOrigPoster, 'Cinemeta não deve sobrescrever capa original');
+  assert.equal(movieMeta.synopsis, 'Um assassinato no Louvre.', 'Sinopse PT existente deve ser preservada');
+
+  const annaMeta = await resolveMediaMetadata(
+    { id: 'cin_mov_2', name: 'O Exorcismo de Anna Ecklund (2016)', type: 'movie' },
+    {
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt3564860', name: 'The Exorcism of Anna Ecklund', releaseInfo: '2016', poster: 'https://images.metahub.space/poster/small/tt3564860/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/movie/tt3564860.json')) {
+          return { meta: { imdbRating: '2.5', runtime: '83 min', genre: ['Drama', 'Horror'] } };
+        }
+        return {};
+      },
+      fetchText: async () => ''
+    }
+  );
+  assert.equal(annaMeta.rating, '2.5');
+  assert.equal(annaMeta.poster, 'https://images.metahub.space/poster/small/tt3564860/img', 'Cinemeta deve preencher poster quando ausente');
+
+  const seriesMeta = await resolveMediaMetadata(
+    { id: 'xt_ser_1', name: 'Dark', seriesTitle: 'Dark', xtreamSeriesId: '42', type: 'series' },
+    {
+      xtreamApi: {
+        getSeriesInfo: async () => ({
+          info: { plot: 'Mistério temporal em Winden.', genre: 'Sci-Fi', rating_5based: 4.35, releaseDate: '2017-12-01' }
+        })
+      },
+      fetchJson: async () => ({}),
+      fetchText: async () => ''
+    }
+  );
+  assert.equal(seriesMeta.synopsis, 'Mistério temporal em Winden.');
+  assert.equal(seriesMeta.rating, '8.7');
+  assert.equal(seriesMeta.year, '2017');
+});
+
+await test('Painel VOD (#player-vod-info-card) existe em HTML/CSS/JS e está sincronizado com Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  for (const id of ['player-vod-info-card', 'vod-info-title', 'vod-info-synopsis', 'vod-info-imdb-score', 'vod-info-imdb-stars', 'vod-info-poster', 'series-modal-rating-stars']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html deve conter #${id}`);
+  }
+  assert.equal(html.includes('<div class="series-rating-stars">★★★★☆</div>'), false, 'Estrelas estáticas hardcoded devem ter sido removidas do modal');
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  assert.ok(css.includes('.split-main-pane.has-vod-info'), 'style.css deve definir .split-main-pane.has-vod-info');
+  assert.ok(css.includes('.player-vod-info-card'), 'style.css deve definir .player-vod-info-card');
+  assert.match(css, /body\.desktop-fullscreen[\s\S]*?\.player-vod-info-card/);
+  assert.match(css, /body\.desktop-mini-pip[\s\S]*?\.player-vod-info-card/);
+
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  assert.ok(appJs.includes('updateVodInfoDisplay'), 'app.js deve implementar updateVodInfoDisplay');
+  assert.ok(appJs.includes('_applyImdbRatingToVodCard'), 'app.js deve implementar _applyImdbRatingToVodCard');
+  assert.ok(appJs.includes('_applyImdbRatingToSeriesModal'), 'app.js deve implementar _applyImdbRatingToSeriesModal');
+
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js', 'js/media-metadata.js', 'js/xtream-api.js', 'js/localization.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
+});
+
+console.log('\n--- 45. Feature 4: Filtro e Ordenação por Nota IMDb + Cache Persistente ---');
+
+await test('buildRatingCacheKey, StorageService rating cache e clearAll()', async () => {
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    get length() { return store.size; },
+    key(i) { return Array.from(store.keys())[i] ?? null; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+    clear() { store.clear(); }
+  };
+  try {
+    assert.equal(buildRatingCacheKey({ name: 'Inception (2010)', type: 'movie' }, false), 'movie:inception (2010)');
+    assert.equal(buildRatingCacheKey({ seriesTitle: 'Dark', type: 'series' }, true), 'series:dark');
+    assert.equal(buildRatingCacheKey({}, false), '');
+
+    const svc = new StorageService();
+    svc.setCachedRating('movie:inception (2010)', '8.8');
+    svc.setCachedRating('movie:bad', '0');
+    svc.setCachedRating('movie:over', '12');
+    assert.equal(svc.getCachedRating('movie:inception (2010)'), '8.8');
+    assert.equal(svc.getCachedRating('movie:bad'), '');
+    assert.equal(svc.getCachedRating('movie:over'), '');
+
+    await svc.clearAll();
+    assert.equal(svc.getCachedRating('movie:inception (2010)'), '');
+    assert.equal(store.has('fluistream_imdb_ratings_v1'), false);
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});
+
+await test('Filtro/ordenação IMDb existe em HTML/CSS/JS e está sincronizado com Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  assert.ok(html.includes('id="select-filter-rating"'), 'index.html deve conter #select-filter-rating');
+  assert.ok(html.includes('<option value="rating" data-i18n="sortRating">'), 'select-sort-items deve ter opção rating');
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  assert.ok(css.includes('.sidebar-rating-pill'), 'style.css deve definir .sidebar-rating-pill');
+
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  assert.ok(appJs.includes('minRatingFilter'), 'app.js deve controlar minRatingFilter');
+  assert.ok(appJs.includes('_getEffectiveItemRating'), 'app.js deve implementar _getEffectiveItemRating');
+  assert.ok(appJs.includes('_cacheResolvedRating'), 'app.js deve implementar _cacheResolvedRating');
+
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js', 'js/storage.js', 'js/localization.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
+});
+
+console.log('\n--- 46. Feature 5: Navegação de Episódios no Player & Marcação de Vistos por Perfil ---');
+
+await test('StorageService isola itens vistos por perfil, suporta temporada em lote, deleteProfile e clearAll', async () => {
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    get length() { return store.size; },
+    key(i) { return Array.from(store.keys())[i] ?? null; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+    clear() { store.clear(); }
+  };
+  try {
+    const svc = new StorageService();
+    svc.saveProfiles([
+      { id: 'prof_a', name: 'Perfil A', type: 'm3u_file' },
+      { id: 'prof_b', name: 'Perfil B', type: 'm3u_file' }
+    ]);
+
+    svc.setActiveProfileId('prof_a');
+    assert.equal(svc.isWatched('mov_1'), false);
+    assert.equal(svc.toggleWatched('mov_1'), true);
+    assert.equal(svc.isWatched('mov_1'), true);
+    assert.equal(svc.toggleWatched('mov_1'), false);
+    assert.equal(svc.setWatched('mov_1', true), true);
+
+    svc.setManyWatched(['ep_1', 'ep_2', 'ep_3'], true);
+    assert.equal(svc.countWatched(['ep_1', 'ep_2', 'ep_3']), 3);
+    assert.equal(svc.areAllWatched(['ep_1', 'ep_2', 'ep_3']), true);
+    assert.equal(svc.areAllWatched(['ep_1', 'ep_2', 'ep_4']), false);
+
+    // Isolamento por perfil
+    svc.setActiveProfileId('prof_b');
+    assert.equal(svc.isWatched('mov_1'), false);
+    assert.equal(svc.countWatched(['ep_1', 'ep_2', 'ep_3']), 0);
+    svc.setWatched('ep_1', true);
+    assert.equal(svc.isWatched('ep_1'), true);
+
+    // Desmarcar lote apenas no perfil A
+    svc.setActiveProfileId('prof_a');
+    svc.setManyWatched(['ep_1', 'ep_2', 'ep_3'], false);
+    assert.equal(svc.countWatched(['ep_1', 'ep_2', 'ep_3']), 0);
+    assert.equal(svc.isWatched('ep_1', 'prof_b'), true);
+
+    // deleteProfile remove apenas o perfil alvo
+    await svc.deleteProfile('prof_a');
+    assert.equal(store.has('fluistream_watched_prof_a'), false);
+    assert.equal(store.has('fluistream_watched_prof_b'), true);
+
+    // clearAll remove todos os caches de vistos
+    await svc.clearAll();
+    assert.equal(store.has('fluistream_watched_prof_b'), false);
+    assert.equal(svc.areAllWatched([]), false);
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});
+
+await test('getAdjacentEpisodes e playAdjacentEpisode navegam entre episódios e temporadas corretamente', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const extractMethod = (name) => {
+    const sig = `  ${name}(`;
+    const start = appJs.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado em app.js`);
+    let brace = appJs.indexOf('{', start);
+    let depth = 0;
+    for (let i = brace; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Fechamento de ${name} não encontrado`);
+  };
+
+  const s1e1 = { id: 'ep_s1e1', name: 'Dark S01E01', seriesTitle: 'Dark', type: ItemType.SERIES, season: 1, episode: 1, url: 'http://x/1' };
+  const s1e2 = { id: 'ep_s1e2', name: 'Dark S01E02', seriesTitle: 'Dark', type: ItemType.SERIES, season: 1, episode: 2, url: 'http://x/2' };
+  const s2e1 = { id: 'ep_s2e1', name: 'Dark S02E01', seriesTitle: 'Dark', type: ItemType.SERIES, season: 2, episode: 1, url: 'http://x/3' };
+  const movie = { id: 'mov_9', name: 'Matrix', type: ItemType.MOVIE, url: 'http://x/m' };
+
+  const played = [];
+  const Harness = new Function(
+    'ItemType',
+    'played',
+    `return class {
+      constructor() {
+        this.activeSeries = null;
+        this.currentFilteredSeries = [];
+        this.playlist = { items: [] };
+        this.currentPlayingItem = null;
+        this.selectedSeason = 1;
+      }
+      closePlayerToolsMenu() {}
+      playChannel(item, opts) { played.push({ id: item.id, opts }); this.currentPlayingItem = item; }
+      ${extractMethod('getAdjacentEpisodes')}
+      ${extractMethod('playAdjacentEpisode')}
+    };`
+  )(ItemType, played);
+
+  const h = new Harness();
+  h.playlist.items = [s2e1, s1e2, s1e1, movie];
+
+  // Sem activeSeries (resolve a partir de playlist.items por seriesTitle)
+  let adj = h.getAdjacentEpisodes(s1e1);
+  assert.equal(adj.prevEpisode, null);
+  assert.equal(adj.nextEpisode?.id, 'ep_s1e2');
+
+  adj = h.getAdjacentEpisodes(s1e2);
+  assert.equal(adj.prevEpisode?.id, 'ep_s1e1');
+  assert.equal(adj.nextEpisode?.id, 'ep_s2e1', 'Último ep da T1 deve avançar para T2E1');
+
+  adj = h.getAdjacentEpisodes(s2e1);
+  assert.equal(adj.prevEpisode?.id, 'ep_s1e2', 'T2E1 deve voltar para último ep da T1');
+  assert.equal(adj.nextEpisode, null);
+
+  // Não-série não tem anterior/próximo
+  assert.equal(h.getAdjacentEpisodes(movie).prevEpisode, null);
+  assert.equal(h.getAdjacentEpisodes(movie).nextEpisode, null);
+
+  // playAdjacentEpisode(1) e (-1) trocam de temporada e ignoram resume prompt
+  h.currentPlayingItem = s1e2;
+  assert.equal(h.playAdjacentEpisode(1), true);
+  assert.equal(h.selectedSeason, 2);
+  assert.deepEqual(played[0], { id: 'ep_s2e1', opts: { skipResumePrompt: true, startTimeSec: 0 } });
+  assert.equal(h.playAdjacentEpisode(1), false);
+  assert.equal(h.playAdjacentEpisode(-1), true);
+  assert.equal(h.selectedSeason, 1);
+  assert.equal(played[1].id, 'ep_s1e2');
+});
+
+await test('Controles de próximo/anterior episódio e marcação de vistos existem em HTML/CSS/JS e estão sincronizados com Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  for (const id of [
+    'btn-player-prev-episode',
+    'btn-player-next-episode',
+    'player-tools-episode-nav',
+    'btn-tools-prev-episode',
+    'btn-tools-next-episode',
+    'btn-media-toggle-fav',
+    'btn-movie-toggle-watched',
+    'btn-season-toggle-watched',
+    'btn-channel-action-toggle-watched'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html deve conter #${id}`);
+  }
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  for (const cls of [
+    '.player-tools-episode-nav',
+    '.btn-episode-nav',
+    '.btn-fav-toggle',
+    '.btn-watched-toggle',
+    '.episode-watched-btn',
+    '.sidebar-watched-pill',
+    '.season-watched-tag',
+    '.modal-dialog.series-modal-dialog',
+    'container-name: series-modal',
+    '.series-hero-actions > button',
+    '@container series-modal'
+  ]) {
+    assert.ok(css.includes(cls), `style.css deve definir ${cls}`);
+  }
+
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  for (const fn of [
+    'getAdjacentEpisodes',
+    'syncEpisodeNavButtons',
+    'playAdjacentEpisode',
+    '_resolveFavoriteId',
+    'toggleActiveDetailFavorite',
+    '_getEntryWatchedState',
+    '_updateChannelActionsWatchedButton',
+    'toggleActiveMovieWatched',
+    'toggleActiveSeasonWatched',
+    '_refreshWatchedUi'
+  ]) {
+    assert.ok(appJs.includes(fn), `app.js deve implementar ${fn}`);
+  }
+
+  // Teste funcional de _resolveFavoriteId e _getEntryWatchedState
+  const extractMethod = (name) => {
+    const sig = `  ${name}(`;
+    const start = appJs.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado em app.js`);
+    const brace = appJs.indexOf('{', start);
+    let depth = 0;
+    for (let i = brace; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Fechamento de ${name} não encontrado`);
+  };
+  const watchedSet = new Set(['ep_1', 'ep_2', 'series_lazy']);
+  const fakeStorage = {
+    areAllWatched: (ids) => ids.length > 0 && ids.every(id => watchedSet.has(id)),
+    isWatched: (id) => watchedSet.has(id)
+  };
+  const HelperHarness = new Function(
+    'ItemType',
+    'storage',
+    `return class {
+      ${extractMethod('_resolveFavoriteId')}
+      ${extractMethod('_getEntryWatchedState')}
+    };`
+  )(ItemType, fakeStorage);
+  const hh = new HelperHarness();
+  assert.equal(hh._resolveFavoriteId({ id: 'mov_1', type: ItemType.MOVIE }), 'mov_1');
+  assert.equal(hh._resolveFavoriteId({ id: 'series_dark', totalSeasons: 3, sampleItem: { id: 'ep_s1e1' }, episodes: [{ id: 'ep_s1e1' }] }), 'ep_s1e1');
+  assert.deepEqual(hh._getEntryWatchedState({ id: 'ch_1', type: ItemType.LIVE }), { supported: false, isWatched: false, ids: [] });
+  assert.deepEqual(hh._getEntryWatchedState({ id: 'series_done', totalSeasons: 1, episodes: [{ id: 'ep_1' }, { id: 'ep_2' }] }), { supported: true, isWatched: true, ids: ['ep_1', 'ep_2'] });
+  assert.deepEqual(hh._getEntryWatchedState({ id: 'series_part', totalSeasons: 1, episodes: [{ id: 'ep_1' }, { id: 'ep_3' }] }), { supported: true, isWatched: false, ids: ['ep_1', 'ep_3'] });
+  assert.deepEqual(hh._getEntryWatchedState({ id: 'series_lazy', totalSeasons: 1, episodes: [{ id: 'ep_lazy', isLazySeriesPlaceholder: true }] }), { supported: true, isWatched: true, ids: ['series_lazy'] });
+
+  for (const rel of ['index.html', 'css/style.css', 'js/storage.js', 'js/localization.js', 'js/app.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
+});
+
+await test('Enriquecimento automático de thumbs de episódios repetidos/ausentes via Cinemeta e preservação de stills distintos', async () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  // 1. resolveMediaMetadata busca Cinemeta quando needEpisodeThumbs: true mesmo com logo/rating/desc já preenchidos
+  const meta = await resolveMediaMetadata(
+    {
+      id: 'sr_ep_thumbs_1',
+      seriesTitle: 'Marvel - Demolidor',
+      name: 'Marvel - Demolidor',
+      type: 'series',
+      logo: 'https://iptv.example/demolidor-poster.jpg',
+      rating: '8.0',
+      desc: 'Cego desde pequeno, Matt Murdock luta contra a injustiça.'
+    },
+    {
+      kind: 'series',
+      lang: 'pt-BR',
+      needEpisodeThumbs: true,
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/series/top/search=')) {
+          return { metas: [{ id: 'tt3322312', name: 'Daredevil', poster: 'https://images.metahub.space/poster/small/tt3322312/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/series/tt3322312.json')) {
+          return {
+            meta: {
+              imdbRating: '8.6',
+              videos: [
+                { season: 1, episode: 1, thumbnail: 'http://episodes.metahub.space/tt3322312/1/1/w780.jpg' },
+                { season: 1, episode: 2, thumbnail: 'https://episodes.metahub.space/tt3322312/1/2/w780.jpg' },
+                { season: 1, episode: 3, thumbnail: 'https://episodes.metahub.space/tt3322312/1/3/w780.jpg' }
+              ]
+            }
+          };
+        }
+        return {};
+      }
+    }
+  );
+  assert.equal(meta.poster, 'https://iptv.example/demolidor-poster.jpg', 'Capa original da série deve ser preservada');
+  assert.deepEqual(meta.episodeThumbs, {
+    '1:1': 'https://episodes.metahub.space/tt3322312/1/1/w780.jpg',
+    '1:2': 'https://episodes.metahub.space/tt3322312/1/2/w780.jpg',
+    '1:3': 'https://episodes.metahub.space/tt3322312/1/3/w780.jpg'
+  });
+
+  // 2. _applyEpisodeThumbsToSeries substitui capas repetidas/ausentes e preserva stills distintos já vindos da lista
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  const extractMethod = (name) => {
+    const sig = `  ${name}(`;
+    const start = appJs.indexOf(sig);
+    assert.ok(start !== -1, `Método ${name} não encontrado em app.js`);
+    const brace = appJs.indexOf('{', start);
+    let depth = 0;
+    for (let i = brace; i < appJs.length; i++) {
+      if (appJs[i] === '{') depth++;
+      else if (appJs[i] === '}') {
+        depth--;
+        if (depth === 0) return appJs.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Fechamento de ${name} não encontrado`);
+  };
+  const Harness = new Function(`return class {
+    constructor() { this.activeSeries = null; this.dom = { seriesEpisodesContainer: null }; }
+    ${extractMethod('_getRepeatedEpisodeLogoSet')}
+    ${extractMethod('_episodeNeedsThumbEnrichment')}
+    ${extractMethod('_seriesHasMissingOrRepeatedEpisodeThumbs')}
+    ${extractMethod('_applyEpisodeThumbsToSeries')}
+  };`)();
+  const h = new Harness();
+
+  const dupSeries = {
+    id: 'series_demolidor',
+    logo: 'https://iptv.example/demolidor-poster.jpg',
+    episodes: [
+      { id: 'e1', season: 1, episode: 1, logo: 'https://iptv.example/demolidor-poster.jpg' },
+      { id: 'e2', season: 1, episode: 2, logo: 'https://iptv.example/demolidor-poster.jpg' },
+      { id: 'e3', season: 1, episode: 3, logo: '' }
+    ]
+  };
+  assert.equal(h._seriesHasMissingOrRepeatedEpisodeThumbs(dupSeries), true);
+  assert.equal(h._applyEpisodeThumbsToSeries(dupSeries, meta.episodeThumbs), 3);
+  assert.equal(dupSeries.episodes[0].logo, 'https://episodes.metahub.space/tt3322312/1/1/w780.jpg');
+  assert.equal(dupSeries.episodes[1].logo, 'https://episodes.metahub.space/tt3322312/1/2/w780.jpg');
+  assert.equal(dupSeries.episodes[2].logo, 'https://episodes.metahub.space/tt3322312/1/3/w780.jpg');
+
+  const distinctSeries = {
+    id: 'series_pompeia',
+    logo: 'https://iptv.example/pompeia-poster.jpg',
+    episodes: [
+      { id: 'p1', season: 1, episode: 1, logo: 'https://iptv.example/pompeia-e1.jpg' },
+      { id: 'p2', season: 1, episode: 2, logo: 'https://iptv.example/pompeia-e2.jpg' }
+    ]
+  };
+  assert.equal(h._seriesHasMissingOrRepeatedEpisodeThumbs(distinctSeries), false);
+  assert.equal(h._applyEpisodeThumbsToSeries(distinctSeries, { '1:1': 'https://other/1.jpg', '1:2': 'https://other/2.jpg' }), 0);
+  assert.equal(distinctSeries.episodes[0].logo, 'https://iptv.example/pompeia-e1.jpg');
+
+  for (const rel of ['js/media-metadata.js', 'js/app.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
 });
 
 console.log(`\n========================================`);
