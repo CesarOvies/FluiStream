@@ -258,7 +258,14 @@ export class XtreamApi {
               group,
               url: `${this.serverUrl}/movie/${safeUser}/${safePass}/${encodeURIComponent(String(streamId))}.${ext}`,
               type: ItemType.MOVIE,
-              duration: parseInt(entry.duration, 10) || 0
+              duration: parseInt(entry.duration, 10) || 0,
+              rating: (() => {
+                const r = Number(entry.rating);
+                if (Number.isFinite(r) && r > 0) return String(r);
+                const r5 = Number(entry.rating_5based);
+                if (Number.isFinite(r5) && r5 > 0) return (r5 * 2).toFixed(1);
+                return '';
+              })()
             });
             movieCount++;
           }
@@ -297,6 +304,13 @@ export class XtreamApi {
               xtreamSeriesId: String(seriesId),
               desc: entry.plot ? String(entry.plot).trim().slice(0, 320) : '',
               genre: entry.genre ? String(entry.genre).trim() : '',
+              rating: (() => {
+                const r = Number(entry.rating);
+                if (Number.isFinite(r) && r > 0) return String(r);
+                const r5 = Number(entry.rating_5based);
+                if (Number.isFinite(r5) && r5 > 0) return (r5 * 2).toFixed(1);
+                return '';
+              })(),
               isLazySeriesPlaceholder: true,
               type: ItemType.SERIES
             });

@@ -118,7 +118,7 @@
           <span class="notif-badge hidden" id="notif-badge">0</span>
         </button>
         <button class="btn-secondary btn-profile-pill" id="btn-open-profiles" title="Perfis / Listas" data-i18n-title="navProfiles">
-          <span class="profile-avatar-badge" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+          <span class="profile-avatar-badge" id="header-profile-avatar" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
           <span id="header-profile-name">Perfil</span>
         </button>
         <button class="btn-header-settings" id="btn-open-settings" data-i18n-title="navSettings" data-i18n-aria-label="navSettings" title="Configurações" aria-label="Configurações">
@@ -321,10 +321,17 @@
               <span id="items-count-badge" class="help-text"></span>
               <div style="display: flex; align-items: center; gap: 0.35rem;">
                 <button type="button" class="btn-clear-minimal hidden" id="btn-sidebar-clear-history" data-i18n="btnClearHistory">Limpar</button>
+                <select class="select-custom hidden" id="select-filter-rating" aria-label="IMDb">
+                  <option value="0" data-i18n="filterRatingAll">IMDb: Todas</option>
+                  <option value="6">IMDb 6+</option>
+                  <option value="7">IMDb 7+</option>
+                  <option value="8">IMDb 8+</option>
+                </select>
                 <select class="select-custom" id="select-sort-items" aria-label="Sort">
                   <option value="default">Default</option>
                   <option value="alpha" data-i18n="sortAlpha">A-Z</option>
                   <option value="recent" data-i18n="sortRecent">Recentes</option>
+                  <option value="rating" data-i18n="sortRating">Maior nota IMDb</option>
                 </select>
               </div>
             </div>
@@ -543,6 +550,30 @@
             <div class="player-epg-extended-list" id="player-epg-extended-list"></div>
             <div class="load-more-wrap hidden" id="browse-epg-load-more-wrap">
               <button type="button" class="btn-secondary" id="btn-browse-epg-load-more" data-i18n="btnLoadMore">Carregar Mais</button>
+            </div>
+          </section>
+
+          <!-- Sinopse + Nota IMDb (Visível para Filmes e Séries no espaço do EPG) -->
+          <section class="player-vod-info-card hidden" id="player-vod-info-card" aria-labelledby="vod-info-title">
+            <header class="vod-info-header">
+              <div class="vod-info-title-group">
+                <span class="vod-info-type-badge" id="vod-info-type-badge">VOD</span>
+                <h4 class="vod-info-title" id="vod-info-title"></h4>
+                <span class="vod-info-meta" id="vod-info-meta"></span>
+                <progress class="loading-spinner loading-spinner--sm hidden" id="vod-info-spinner" aria-label="Carregando..."></progress>
+              </div>
+              <div class="vod-imdb-badge" id="vod-info-imdb-badge" aria-label="IMDb">
+                <span class="vod-imdb-pill" data-i18n="vodImdbLabel">IMDb</span>
+                <span class="vod-imdb-score" id="vod-info-imdb-score">—</span>
+                <span class="vod-imdb-stars" id="vod-info-imdb-stars" aria-hidden="true"></span>
+              </div>
+            </header>
+            <div class="vod-info-body">
+              <img id="vod-info-poster" class="vod-info-poster hidden" src="assets/logo.svg" alt="" decoding="async" />
+              <div class="vod-info-text-col">
+                <span class="vod-info-synopsis-label" data-i18n="vodSynopsisTitle">Sinopse</span>
+                <p class="vod-info-synopsis" id="vod-info-synopsis"></p>
+              </div>
             </div>
           </section>
         </div>
@@ -793,6 +824,11 @@
           <input type="text" id="input-profile-name" placeholder="Ex: Eu, Sala, Filmes" class="form-control" />
         </div>
 
+        <div class="form-group avatar-picker-group">
+          <label data-i18n="profileAvatarLabel">Foto do Perfil</label>
+          <div class="avatar-picker-grid" id="import-avatar-picker" role="radiogroup" aria-label="Foto do Perfil" data-i18n-aria-label="profileAvatarLabel"></div>
+        </div>
+
         <div class="import-tabs">
           <button class="import-tab-btn active" data-panel="panel-file" data-i18n="tabFile">Arquivo Local</button>
           <button class="import-tab-btn" data-panel="panel-url" data-i18n="tabUrl">URL da Lista</button>
@@ -1020,6 +1056,39 @@
     </div>
   </div>
 
+  <!-- Modal Continuar Assistindo / Reiniciar VOD -->
+  <div class="modal-backdrop hidden" id="modal-resume-playback" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
+    <div class="modal-dialog modal-dialog--resume">
+      <div class="modal-header">
+        <h3 id="resume-modal-title" data-i18n="resumePlaybackTitle">Continuar assistindo?</h3>
+        <button type="button" class="modal-close-btn" id="btn-close-resume-modal" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="resume-modal-media">
+          <img id="resume-modal-logo" src="assets/logo.svg" alt="" class="resume-modal-logo" />
+          <div class="resume-modal-meta">
+            <div id="resume-modal-item-name" class="resume-modal-item-name"></div>
+            <div id="resume-modal-time-info" class="resume-modal-time-info"></div>
+            <div class="resume-modal-progress-track" aria-hidden="true">
+              <div id="resume-modal-progress-bar" class="resume-modal-progress-bar" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="resume-modal-actions">
+          <button type="button" class="btn-primary resume-action-btn" id="btn-resume-continue">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <span data-i18n="resumePlaybackBtnContinue">Voltar de onde parou</span>
+            <span id="resume-modal-time-pill" class="resume-time-pill">00:00</span>
+          </button>
+          <button type="button" class="btn-secondary resume-action-btn" id="btn-resume-restart">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span data-i18n="resumePlaybackBtnRestart">Começar do início</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal de Opções do Canal (Botão Direito / Clique e Segurar no Controle da TV) -->
   <div class="modal-backdrop hidden" id="modal-channel-actions">
     <div class="modal-dialog modal-dialog--channel-actions" style="max-width: 420px;">
@@ -1117,6 +1186,11 @@
         <div class="form-group">
           <label data-i18n="profileName">Nome do Perfil</label>
           <input type="text" id="input-edit-profile-name" class="form-control" />
+        </div>
+
+        <div class="form-group avatar-picker-group">
+          <label data-i18n="profileAvatarLabel">Foto do Perfil</label>
+          <div class="avatar-picker-grid" id="edit-avatar-picker" role="radiogroup" aria-label="Foto do Perfil" data-i18n-aria-label="profileAvatarLabel"></div>
         </div>
 
         <div id="edit-section-xtream" class="hidden">
@@ -1304,7 +1378,7 @@
         <div class="series-hero-wrap">
           <div class="series-poster-box">
             <img id="series-modal-poster" src="assets/logo.svg" alt="Series Poster" />
-            <div class="series-rating-stars">★★★★☆</div>
+            <div class="series-rating-stars" id="series-modal-rating-stars" aria-label="IMDb"></div>
           </div>
           <div class="series-hero-details">
             <h2 id="series-modal-title" class="series-hero-title"></h2>

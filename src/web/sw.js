@@ -2,7 +2,7 @@
  * FluiStream — Service Worker (Offline UI Cache & Auto-Update)
  */
 
-const CACHE_NAME = 'fluistream-v2.1.0';
+const CACHE_NAME = 'fluistream-v2.2.0';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS_TO_CACHE = [
   './js/epg-parser.js',
   './js/xtream-api.js',
   './js/storage.js',
+  './js/avatars.js',
   './js/player.js',
   './js/network.js',
   './js/version.js',
@@ -21,6 +22,18 @@ const ASSETS_TO_CACHE = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png',
+  './assets/avatars/avatar-flame-blade.webp',
+  './assets/avatars/avatar-cursed-sorcerer.webp',
+  './assets/avatars/avatar-tech-armor.webp',
+  './assets/avatars/avatar-storm-titan.webp',
+  './assets/avatars/avatar-shadow-shinobi.webp',
+  './assets/avatars/avatar-star-sentinel.webp',
+  './assets/avatars/avatar-crimson-valkyrie.webp',
+  './assets/avatars/avatar-frost-kitsune.webp',
+  './assets/avatars/avatar-solar-brawler.webp',
+  './assets/avatars/avatar-mecha-pilot.webp',
+  './assets/avatars/avatar-arcane-witch.webp',
+  './assets/avatars/avatar-phantom-rogue.webp',
   './manifest.webmanifest'
 ];
 

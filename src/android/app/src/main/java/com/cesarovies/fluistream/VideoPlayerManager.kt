@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -61,7 +62,8 @@ class VideoPlayerManager(
     private val onFullscreenChanged: (Boolean) -> Unit = {},
     private val boostButton: Button? = null,
     private val onImageBoostChanged: (String) -> Unit = {},
-    private val skyLiveEpgOverlay: SkyLiveEpgOverlay? = null
+    private val skyLiveEpgOverlay: SkyLiveEpgOverlay? = null,
+    private val onTimeUpdate: (Double, Double, Double, Boolean) -> Unit = { _, _, _, _ -> }
 ) {
 
     private var exoPlayer: ExoPlayer? = null
@@ -88,6 +90,8 @@ class VideoPlayerManager(
     private var pendingReconnectRunnable: Runnable? = null
     private var allCandidateUrls: List<String> = emptyList()
     private var lastVodResumePositionMs: Long = 0L
+    private var pendingStartPositionMs: Long = 0L
+    private var progressReportRunnable: Runnable? = null
     private val reconnectBackoffMs = longArrayOf(2_000L, 3_000L, 5_000L, 8_000L, 10_000L)
 
     private val aspectCycle = listOf("auto", "16:9", "4:3", "fill")
@@ -156,15 +160,56 @@ class VideoPlayerManager(
         pendingReconnectRunnable = null
     }
 
+    fun setPendingStartPositionMs(positionMs: Long) {
+        pendingStartPositionMs = positionMs.coerceAtLeast(0L)
+    }
+
+    private fun stopProgressReporting() {
+        progressReportRunnable?.let { mainHandler.removeCallbacks(it) }
+        progressReportRunnable = null
+    }
+
+    private fun emitVodProgressSnapshot(forceEnded: Boolean = false) {
+        if (!isPlayingStream || isLiveStream()) return
+        val player = exoPlayer ?: return
+        val durMs = player.duration
+        if (durMs == C.TIME_UNSET || durMs <= 0L) return
+        val posMs = if (forceEnded) durMs else player.currentPosition.coerceIn(0L, durMs)
+        lastVodResumePositionMs = posMs
+        val curSec = posMs / 1000.0
+        val durSec = durMs / 1000.0
+        val ratio = (curSec / durSec).coerceIn(0.0, 1.0)
+        onTimeUpdate(curSec, durSec, ratio, player.isCurrentMediaItemSeekable)
+    }
+
+    private fun startProgressReporting() {
+        stopProgressReporting()
+        if (isLiveStream()) return
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!isPlayingStream || isLiveStream()) {
+                    progressReportRunnable = null
+                    return
+                }
+                emitVodProgressSnapshot()
+                mainHandler.postDelayed(this, 1_000L)
+            }
+        }
+        progressReportRunnable = runnable
+        mainHandler.postDelayed(runnable, 1_000L)
+    }
+
     fun play(url: String, title: String, itemType: String, streamMode: String) {
         cancelPendingReconnect()
+        stopProgressReporting()
         playbackGeneration++
         reconnectAttempts = 0
         boostStutterStrikes = 0
-        lastVodResumePositionMs = 0L
-        ensurePlayer()
-
         val preserveFullscreen = isFullscreenMode && isPlayingStream && itemType.equals("live", ignoreCase = true)
+        val initialStartPosMs = if (itemType.equals("live", ignoreCase = true)) 0L else pendingStartPositionMs
+        pendingStartPositionMs = 0L
+        lastVodResumePositionMs = initialStartPosMs
+        ensurePlayer()
         currentPlayTitle = title
         currentPlayItemType = itemType
         currentPlayStreamMode = streamMode
@@ -207,7 +252,10 @@ class VideoPlayerManager(
         }
         onOpened()
 
-        startPlaybackUrl(url)
+        startPlaybackUrl(url, resumePositionMs = initialStartPosMs)
+        if (!isLiveStream()) {
+            startProgressReporting()
+        }
 
         applyAspectRatio(currentAspectRatio)
     }
@@ -281,12 +329,17 @@ class VideoPlayerManager(
     fun stop() {
         val wasActive = isPlayingStream || isOverlayVisible()
         val wasFullscreen = isFullscreenMode
+        if (isPlayingStream && !isLiveStream()) {
+            emitVodProgressSnapshot()
+        }
+        stopProgressReporting()
         cancelPendingReconnect()
         playbackGeneration++
         reconnectAttempts = 0
         boostStutterStrikes = 0
         allCandidateUrls = emptyList()
         lastVodResumePositionMs = 0L
+        pendingStartPositionMs = 0L
         isPlayingStream = false
         isFullscreenMode = false
         currentPlayUrl = ""
@@ -479,18 +532,24 @@ class VideoPlayerManager(
     fun isControllerFullyVisible(): Boolean = playerView.isControllerFullyVisible
 
     fun onPause() {
+        if (isPlayingStream && !isLiveStream()) {
+            emitVodProgressSnapshot()
+        }
+        stopProgressReporting()
         cancelPendingReconnect()
         playbackGeneration++
         exoPlayer?.pause()
     }
 
     fun release() {
+        stopProgressReporting()
         cancelPendingReconnect()
         playbackGeneration++
         reconnectAttempts = 0
         boostStutterStrikes = 0
         allCandidateUrls = emptyList()
         lastVodResumePositionMs = 0L
+        pendingStartPositionMs = 0L
         skyLiveEpgOverlay?.clear()
         playerView.player = null
         exoPlayer?.release()
@@ -662,11 +721,16 @@ class VideoPlayerManager(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     errorText.visibility = View.GONE
-                } else if (playbackState == Player.STATE_ENDED && isPlayingStream && isLiveStream()) {
-                    if (!scheduleReconnectIfAllowed()) {
-                        errorText.setTextColor(ContextCompat.getColor(context, R.color.gh_error))
-                        errorText.text = context.getString(R.string.player_error_network)
-                        errorText.visibility = View.VISIBLE
+                } else if (playbackState == Player.STATE_ENDED && isPlayingStream) {
+                    if (isLiveStream()) {
+                        if (!scheduleReconnectIfAllowed()) {
+                            errorText.setTextColor(ContextCompat.getColor(context, R.color.gh_error))
+                            errorText.text = context.getString(R.string.player_error_network)
+                            errorText.visibility = View.VISIBLE
+                        }
+                    } else {
+                        emitVodProgressSnapshot(forceEnded = true)
+                        stopProgressReporting()
                     }
                 }
             }

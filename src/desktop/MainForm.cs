@@ -55,6 +55,7 @@ public partial class MainForm : Form
     private long _vlcPlaybackGeneration = 0;
     private string _vlcPrimaryUrl = "";
     private string _vlcCurrentItemType = "live";
+    private double _vlcPendingStartTimeSec = 0;
     private System.Windows.Forms.Timer? _vlcReconnectTimer;
     private static readonly int[] VlcReconnectBackoffMs = { 2000, 3000, 5000, 8000, 10000 };
     private const int MaxMultiScreenSlots = 4;
@@ -200,6 +201,15 @@ public partial class MainForm : Form
                 {
                     _vlcReconnectAttempts = 0;
                     CancelVlcReconnectTimer();
+                    if (_vlcPendingStartTimeSec > 0 && _vlcPlayer != null)
+                    {
+                        long targetMs = (long)(_vlcPendingStartTimeSec * 1000.0);
+                        if (_vlcPlayer.IsSeekable && _vlcPlayer.Time < targetMs - 2000)
+                        {
+                            _vlcPlayer.Time = targetMs;
+                        }
+                        _vlcPendingStartTimeSec = 0;
+                    }
                     UpdateCenterPlayOverlay(false);
                     _webView.CoreWebView2?.ExecuteScriptAsync("window.fluiStreamApp?.handlePlayerState('playing');");
                 });
@@ -456,6 +466,9 @@ public partial class MainForm : Form
                                 int? maxRetries = doc.RootElement.TryGetProperty("autoReconnectMaxRetries", out var mrEl) && mrEl.TryGetInt32(out var mrVal)
                                     ? mrVal
                                     : null;
+                                double startTimeSec = doc.RootElement.TryGetProperty("startTimeSec", out var stEl) && stEl.TryGetDouble(out var stVal) && stVal > 0
+                                    ? stVal
+                                    : 0;
                                 string[]? fallbacks = null;
                                 if (doc.RootElement.TryGetProperty("fallbackUrls", out var fbEl) && fbEl.ValueKind == System.Text.Json.JsonValueKind.Array)
                                 {
@@ -474,7 +487,7 @@ public partial class MainForm : Form
                                         if (autoReconnect.HasValue) _vlcAutoReconnect = autoReconnect.Value;
                                         if (maxRetries.HasValue) _vlcAutoReconnectMaxRetries = Math.Clamp(maxRetries.Value, 0, 999);
                                         _vlcCurrentItemType = string.IsNullOrWhiteSpace(itemType) ? "live" : itemType;
-                                        PlayVlcStream(streamUrl, ratio, fallbacks, boost);
+                                        PlayVlcStream(streamUrl, ratio, fallbacks, boost, startTimeSec);
                                     });
                                 }
                             }
@@ -1003,7 +1016,7 @@ public partial class MainForm : Form
         );
     }
 
-    private void PlayVlcStream(string streamUrl, string? ratio = "auto", string[]? fallbackUrls = null, string? imageBoost = null)
+    private void PlayVlcStream(string streamUrl, string? ratio = "auto", string[]? fallbackUrls = null, string? imageBoost = null, double startTimeSec = 0)
     {
         if (_vlcPlayer == null || _libVLC == null || _videoView == null) return;
         CancelVlcReconnectTimer();
@@ -1018,10 +1031,13 @@ public partial class MainForm : Form
         }
         _vlcFallbackUrls = fallbackUrls ?? Array.Empty<string>();
         _vlcFallbackIndex = 0;
-        StartVlcMedia(streamUrl, _vlcAspectRatio);
+        _vlcPendingStartTimeSec = string.Equals(_vlcCurrentItemType, "live", StringComparison.OrdinalIgnoreCase)
+            ? 0
+            : Math.Max(0, startTimeSec);
+        StartVlcMedia(streamUrl, _vlcAspectRatio, _vlcPendingStartTimeSec);
     }
 
-    private void StartVlcMedia(string streamUrl, string ratio)
+    private void StartVlcMedia(string streamUrl, string ratio, double startTimeSec = 0)
     {
         if (_vlcPlayer == null || _libVLC == null || _videoView == null) return;
         try
@@ -1047,6 +1063,10 @@ public partial class MainForm : Form
             media.AddOption(":live-caching=3500");
             media.AddOption(":no-audio-time-stretch");
             media.AddOption(":http-reconnect");
+            if (startTimeSec > 0)
+            {
+                media.AddOption($":start-time={startTimeSec.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}");
+            }
             ApplyVlcImageBoostToMedia(media, _vlcImageBoost);
             ApplyVlcImageBoostToPlayer(_vlcPlayer, _vlcImageBoost);
             _vlcPlayer.Play(media);
@@ -1235,6 +1255,7 @@ public partial class MainForm : Form
         _vlcPlaybackGeneration++;
         _vlcReconnectAttempts = 0;
         _vlcPrimaryUrl = "";
+        _vlcPendingStartTimeSec = 0;
         _isVlcActive = false;
         try
         {

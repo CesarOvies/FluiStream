@@ -1013,6 +1013,29 @@ export class VideoPlayerController {
     }
   }
 
+  handleAndroidTime(curSec, durSec, pos, isSeekable) {
+    if (this.onTimeUpdate && !this.isStopped) {
+      this.onTimeUpdate({ currentTime: curSec, duration: durSec, position: pos, isSeekable: Boolean(isSeekable) });
+    }
+  }
+
+  _applyPendingHtml5StartSeek(sessionId) {
+    if (!this.video || this.isStopped || sessionId !== this._playbackSessionId) return;
+    if (this._startSeekApplied || !(this._pendingStartTimeSec > 0)) return;
+    const readyState = Number(this.video.readyState);
+    if (Number.isFinite(readyState) && readyState < 1) return;
+    const dur = Number(this.video.duration);
+    const target = (Number.isFinite(dur) && dur > 2)
+      ? Math.max(0, Math.min(this._pendingStartTimeSec, dur - 1))
+      : this._pendingStartTimeSec;
+    try {
+      this.video.currentTime = target;
+      this._startSeekApplied = true;
+    } catch {
+      // Video may not be seekable yet; will retry on canplay
+    }
+  }
+
   seek(positionPct, targetSeconds = null) {
     const clampedPct = Math.max(0, Math.min(1, positionPct));
     if (this.currentEngine === 'vlc') {
@@ -1288,14 +1311,17 @@ export class VideoPlayerController {
   /**
    * Carrega e reproduz uma URL de mídia
    */
-  async playStream(item, corsProxy = '', streamMode = 'auto', playerEngine = 'hls') {
+  async playStream(item, corsProxy = '', streamMode = 'auto', playerEngine = 'hls', options = {}) {
     if (!item || !item.url) return;
     const sessionId = ++this._playbackSessionId;
     this._clearReconnectTimer();
     this._reconnectAttempts = 0;
-    this._lastPlayArgs = { item, corsProxy, streamMode, playerEngine };
+    this._lastPlayArgs = { item, corsProxy, streamMode, playerEngine, options };
     this._lastConfirmedAttempt = null;
     this._resetVideoPlaybackRate();
+    const rawStartSec = Number(options?.startTimeSec) || 0;
+    this._pendingStartTimeSec = (item.type !== 'live' && rawStartSec > 0) ? rawStartSec : 0;
+    this._startSeekApplied = false;
     this.isStopped = false;
     this.currentItem = item;
     this.currentStreamMode = streamMode;
@@ -1325,6 +1351,9 @@ export class VideoPlayerController {
       if (typeof window.androidBridge.setImageBoost === 'function') {
         window.androidBridge.setImageBoost(this.imageBoost || 'off');
       }
+      if (typeof window.androidBridge.setPendingStartPositionMs === 'function') {
+        window.androidBridge.setPendingStartPositionMs(Math.round(this._pendingStartTimeSec * 1000));
+      }
       window.androidBridge.playStream(streamUrl, item.name || '', item.type || 'live', streamMode || 'auto');
       this.updateMediaSession(item);
       this.notifyState('playing');
@@ -1351,7 +1380,8 @@ export class VideoPlayerController {
         aspectRatio: this.aspectRatio || 'auto',
         imageBoost: this.imageBoost || 'off',
         autoReconnect: this.autoReconnect,
-        autoReconnectMaxRetries: this.autoReconnectMaxRetries
+        autoReconnectMaxRetries: this.autoReconnectMaxRetries,
+        startTimeSec: this._pendingStartTimeSec
       });
 
       this.updateMediaSession(item);
@@ -1542,7 +1572,8 @@ export class VideoPlayerController {
         levelLoadingTimeOut: 10000,
         levelLoadingMaxRetry: 4,
         fragLoadingTimeOut: 12000,
-        fragLoadingMaxRetry: 4
+        fragLoadingMaxRetry: 4,
+        startPosition: this._pendingStartTimeSec > 0 ? this._pendingStartTimeSec : -1
       });
     } catch (err) {
       if (enableWorker) {
@@ -1590,11 +1621,16 @@ export class VideoPlayerController {
       if (this.hls?.subtitleTracks && this.hls.subtitleTracks.length > 0) {
         this.extractHlsSubtitleTracks(this.hls.subtitleTracks);
       }
+      this._applyPendingHtml5StartSeek(sessionId);
       this.video.play().catch(e => {
         console.warn('Autoplay blocked:', e);
         if (e?.name === 'NotAllowedError') this.notifyState('ready');
       });
     });
+    if (this._pendingStartTimeSec > 0 && this.video?.addEventListener) {
+      this.video.addEventListener('loadedmetadata', () => this._applyPendingHtml5StartSeek(sessionId), { once: true });
+      this.video.addEventListener('canplay', () => this._applyPendingHtml5StartSeek(sessionId), { once: true });
+    }
 
     let networkRetries = 0;
     let mediaRecoveries = 0;
@@ -1652,6 +1688,10 @@ export class VideoPlayerController {
       );
       this.mpegtsPlayer.attachMediaElement(this.video);
       this.mpegtsPlayer.load();
+      if (this._pendingStartTimeSec > 0 && this.video?.addEventListener) {
+        this.video.addEventListener('loadedmetadata', () => this._applyPendingHtml5StartSeek(sessionId), { once: true });
+        this.video.addEventListener('canplay', () => this._applyPendingHtml5StartSeek(sessionId), { once: true });
+      }
       this.mpegtsPlayer.play().catch(e => {
         console.warn('MPEG-TS autoplay blocked:', e);
         if (e?.name === 'NotAllowedError') this.notifyState('ready');
@@ -1675,7 +1715,11 @@ export class VideoPlayerController {
     this.video.addEventListener('loadedmetadata', () => {
       if (this.isStopped || sessionId !== this._playbackSessionId) return;
       this.extractNativeTracks();
+      this._applyPendingHtml5StartSeek(sessionId);
     }, { once: true });
+    if (this._pendingStartTimeSec > 0 && this.video?.addEventListener) {
+      this.video.addEventListener('canplay', () => this._applyPendingHtml5StartSeek(sessionId), { once: true });
+    }
     this.video.play().catch(e => {
       console.warn('Autoplay blocked:', e);
       if (e?.name === 'NotAllowedError') this.notifyState('ready');
@@ -2258,6 +2302,8 @@ export class VideoPlayerController {
     this._activeAttempt = null;
     this._html5Attempts = [];
     this._html5AttemptIdx = 0;
+    this._pendingStartTimeSec = 0;
+    this._startSeekApplied = false;
     this.isStopped = true;
     this._isDesktopFullscreen = false;
     this.currentItem = null;

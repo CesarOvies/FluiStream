@@ -27,9 +27,13 @@ import {
   resolveOfficialAdoroCinemaPoster,
   resolveKnownChannelLogo,
   normalizeLiveChannelKey,
-  buildProxyLogoFallbackUrl
+  buildProxyLogoFallbackUrl,
+  normalizeRating10,
+  getRatingStarBreakdown,
+  parseImdbRatingFromHtml
 } from '../src/web/js/media-metadata.js';
-import { StorageService } from '../src/web/js/storage.js';
+import { StorageService, isResumableProgress, buildRatingCacheKey } from '../src/web/js/storage.js';
+import { PROFILE_AVATARS, getProfileAvatarById, resolveProfileAvatarSrc } from '../src/web/js/avatars.js';
 import { applyCorsProxy } from '../src/web/js/network.js';
 
 let totalTests = 0;
@@ -138,7 +142,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 354, `Esperado exatamente 354 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 379, `Esperado exatamente 379 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -1120,7 +1124,7 @@ await test('HTML, CSS e JS devem implementar drill-down na sidebar, player com o
   assert.equal(html.includes('class="nav-tabs-wrapper"'), false);
   assert.equal(html.includes('id="home-expiration-footer"'), false);
   assert.match(css, /\.header-actions\s*\{[^}]*flex-wrap:\s*wrap/);
-  assert.match(css, /\.profile-card-name\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(css, /\.profile-card-name\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(css, /\.epg-content-panel\s*\{[^}]*min-width:\s*0/);
   assert.match(css, /\.player-epg-card\.player-epg-maximized\s*\{/);
   assert.match(css, /\.sidebar-item-row\s*\{/);
@@ -3349,7 +3353,7 @@ await test('Clique no canal inicia em modo embutido (lista + player + EPG) e man
   // 1. playChannel sincroniza layout dividido (lista + player + EPG) ANTES de playStream e evita fullscreen acidental
   const playChIdx = appJs.indexOf('  playChannel(item, opts = {})');
   assert.ok(playChIdx >= 0);
-  const playChSlice = appJs.slice(playChIdx, playChIdx + 2200);
+  const playChSlice = appJs.slice(playChIdx, playChIdx + 3200);
   assert.ok(playChSlice.indexOf('this.syncBrowseViewLayout()') < playChSlice.indexOf('this.player.playStream('));
   assert.match(appJs, /_suppressAutoFullscreenUntil/);
   assert.match(appJs, /android-fullscreen-changed/);
@@ -3857,7 +3861,7 @@ await test('Arquivos Web, Desktop LibVLC/WebView2 e Android Media3 devem expor I
   assert.match(playerJs, /WEBGL_FROZEN/);
   assert.match(playerJs, /WEBGL_GL_ERROR/);
   assert.match(playerJs, /WEBGL_TOO_SLOW/);
-  assert.match(swJs, /CACHE_NAME\s*=\s*'fluistream-v2\.1\.0'/);
+  assert.match(swJs, /CACHE_NAME\s*=\s*'fluistream-v2\.2\.0'/);
 
   // Desktop Windows LibVLC & WebView2 VSR (zero-copy D3D11 only, no CPU sharpen/postproc)
   const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
@@ -8396,6 +8400,373 @@ await test('Lightweight Web Hot-Update deve expor assets web patch, Safety Gate 
     sha256(resolve(rootDir, 'src/web/js/version.js')),
     'SHA-256 divergente para js/version.js'
   );
+});
+
+console.log('\n--- 43. Feature 1 (Resume Playback) & Feature 2 (Avatares WebP + Cards de Perfil) ---');
+
+await test('StorageService deve isolar progresso por perfil, validar faixa 10s..95%, limpar item e limpar ao excluir perfil', async () => {
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    get length() { return store.size; },
+    key(i) { return Array.from(store.keys())[i] ?? null; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+    clear() { store.clear(); }
+  };
+  try {
+    const svc = new StorageService();
+    svc.saveProfile({ id: 'prof_a', name: 'Perfil A' });
+    svc.saveProfile({ id: 'prof_b', name: 'Perfil B' });
+
+    // Isolamento entre perfis
+    svc.setActiveProfileId('prof_a');
+    svc.saveWatchProgress('movie_10', 120, 1000);
+    svc.setActiveProfileId('prof_b');
+    assert.equal(svc.getWatchProgress('movie_10'), null, 'prof_b não deve ver progresso de prof_a');
+    svc.saveWatchProgress('movie_10', 480, 1000);
+    assert.equal(svc.getWatchProgress('movie_10')?.posSec, 480);
+    svc.setActiveProfileId('prof_a');
+    assert.equal(svc.getWatchProgress('movie_10')?.posSec, 120);
+
+    // Fronteiras de isResumableProgress (10s <= pos < 95%)
+    assert.equal(isResumableProgress(null), false);
+    assert.equal(isResumableProgress({ posSec: 0, durSec: 1000 }), false);
+    assert.equal(isResumableProgress({ posSec: 9.9, durSec: 1000 }), false);
+    assert.equal(isResumableProgress({ posSec: 10, durSec: 1000 }), true);
+    assert.equal(isResumableProgress({ posSec: 500, durSec: 1000 }), true);
+    assert.equal(isResumableProgress({ posSec: 949, durSec: 1000 }), true);
+    assert.equal(isResumableProgress({ posSec: 950, durSec: 1000 }), false);
+    assert.equal(isResumableProgress({ posSec: 1000, durSec: 1000 }), false);
+    assert.equal(svc.isResumableProgress({ posSec: 45, durSec: 0 }), true);
+
+    // clearWatchProgress remove apenas do perfil ativo
+    svc.clearWatchProgress('movie_10');
+    assert.equal(svc.getWatchProgress('movie_10'), null);
+    svc.setActiveProfileId('prof_b');
+    assert.equal(svc.getWatchProgress('movie_10')?.posSec, 480);
+
+    // deleteProfile remove progresso associado
+    await svc.deleteProfile('prof_b');
+    assert.equal(store.has('fluistream_watch_progress_prof_b_movie_10'), false);
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});
+
+await test('VideoPlayerController deve repassar startTimeSec para HLS, native video, Desktop VLC e Android Bridge', async () => {
+  const prevWin = globalThis.window;
+  try {
+    // 1. Desktop VLC
+    const posted = [];
+    globalThis.window = {
+      chrome: { webview: { postMessage: (msg) => posted.push(typeof msg === 'string' ? JSON.parse(msg) : msg) } }
+    };
+    const vlcCtrl = new VideoPlayerController(null, null);
+    await vlcCtrl.playStream({ id: 'm1', name: 'Filme', type: 'movie', url: 'http://x/m1.mp4' }, '', 'auto', 'vlc', { startTimeSec: 185 });
+    const playMsg = posted.find(m => m.action === 'PLAY');
+    assert.equal(playMsg?.startTimeSec, 185);
+
+    // 2. Android Bridge + handleAndroidTime
+    let androidStartMs = -1;
+    let receivedTime = null;
+    globalThis.window = {
+      androidBridge: {
+        setAutoReconnectConfig() {},
+        setFallbackUrls() {},
+        setImageBoost() {},
+        setPendingStartPositionMs(ms) { androidStartMs = ms; },
+        playStream() {},
+        updatePlayerLayout() {}
+      }
+    };
+    const andCtrl = new VideoPlayerController(null, null);
+    andCtrl.onTimeUpdate = (t) => { receivedTime = t; };
+    await andCtrl.playStream({ id: 'm2', name: 'Filme 2', type: 'movie', url: 'http://x/m2.mp4' }, '', 'auto', 'hls', { startTimeSec: 92 });
+    assert.equal(androidStartMs, 92000);
+    andCtrl.handleAndroidTime(95, 600, 95 / 600, true);
+    assert.equal(receivedTime?.currentTime, 95);
+    assert.equal(receivedTime?.duration, 600);
+
+    // 3. HTML5 HLS startPosition
+    let hlsConfig = null;
+    globalThis.window = {
+      addEventListener() {},
+      removeEventListener() {},
+      Hls: class FakeHls {
+        static isSupported() { return true; }
+        static Events = { AUDIO_TRACKS_UPDATED: 'a', AUDIO_TRACK_SWITCHED: 'b', SUBTITLE_TRACKS_UPDATED: 'c', SUBTITLE_TRACK_SWITCH: 'd', MANIFEST_PARSED: 'e', ERROR: 'f' };
+        static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
+        constructor(cfg) { hlsConfig = cfg; }
+        loadSource() {}
+        attachMedia() {}
+        on() {}
+        destroy() {}
+      }
+    };
+    const fakeVideo = {
+      style: {},
+      readyState: 1,
+      duration: 600,
+      currentTime: 0,
+      playbackRate: 1,
+      addEventListener() {},
+      removeEventListener() {},
+      removeAttribute() {},
+      load() {},
+      play() { return Promise.resolve(); },
+      pause() {}
+    };
+    const hlsCtrl = new VideoPlayerController(fakeVideo, null);
+    await hlsCtrl.playStream({ id: 'm3', name: 'Filme 3', type: 'movie', url: 'http://x/m3.m3u8' }, '', 'hls', 'hls', { startTimeSec: 210 });
+    assert.equal(hlsConfig?.startPosition, 210);
+
+    // 4. HTML5 native video seek on loadedmetadata
+    globalThis.window = { addEventListener() {}, removeEventListener() {} };
+    const listeners = new Map();
+    const nativeVideo = {
+      style: {},
+      readyState: 1,
+      duration: 500,
+      currentTime: 0,
+      playbackRate: 1,
+      addEventListener(evt, fn) { listeners.set(evt, fn); },
+      removeEventListener() {},
+      removeAttribute() {},
+      load() {},
+      play() { return Promise.resolve(); },
+      pause() {}
+    };
+    const nativeCtrl = new VideoPlayerController(nativeVideo, null);
+    await nativeCtrl.playStream({ id: 'm4', name: 'Filme 4', type: 'movie', url: 'http://x/m4.mp4' }, '', 'direct', 'hls', { startTimeSec: 120 });
+    listeners.get('loadedmetadata')?.();
+    assert.equal(nativeVideo.currentTime, 120);
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+
+await test('Avatares WebP embutidos, sw.js, cards de perfil sem nowrap e sincronia Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  assert.equal(PROFILE_AVATARS.length, 12);
+  assert.equal(getProfileAvatarById('flame-blade')?.src, 'assets/avatars/avatar-flame-blade.webp');
+  assert.equal(resolveProfileAvatarSrc('👤'), '');
+
+  const swJs = readFileSync(resolve(rootDir, 'src/web/sw.js'), 'utf8');
+  assert.ok(swJs.includes('./js/avatars.js'), 'sw.js deve cachear js/avatars.js');
+
+  for (const av of PROFILE_AVATARS) {
+    const webFile = resolve(rootDir, 'src/web', av.src);
+    const androidFile = resolve(rootDir, 'src/android/app/src/main/assets/web', av.src);
+    const bytes = readFileSync(webFile);
+    assert.equal(bytes.subarray(0, 4).toString('ascii'), 'RIFF', `${av.src} deve começar com RIFF`);
+    assert.equal(bytes.subarray(8, 12).toString('ascii'), 'WEBP', `${av.src} deve conter assinatura WEBP`);
+    assert.ok(bytes.length < 50 * 1024, `${av.src} deve ser menor que 50 KB (atual: ${bytes.length})`);
+    assert.equal(sha256(androidFile), sha256(webFile), `SHA-256 divergente para ${av.src}`);
+    assert.ok(swJs.includes(`./${av.src}`), `sw.js deve cachear ./${av.src}`);
+  }
+
+  for (const rel of ['js/avatars.js', 'js/storage.js', 'js/player.js', 'sw.js', 'index.html', 'css/style.css', 'js/app.js', 'js/localization.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  for (const id of ['modal-resume-playback', 'btn-resume-continue', 'btn-resume-restart', 'import-avatar-picker', 'edit-avatar-picker', 'header-profile-avatar']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html deve conter #${id}`);
+  }
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  const profNameRule = css.match(/(?:^|\r?\n)\.profile-card-name\s*\{[^}]*\}/);
+  assert.ok(profNameRule, 'style.css deve definir .profile-card-name');
+  assert.doesNotMatch(profNameRule[0], /white-space:\s*nowrap/);
+  const profSubRule = css.match(/(?:^|\r?\n)\.profile-card-sub\s*\{[^}]*\}/);
+  assert.ok(profSubRule, 'style.css deve definir .profile-card-sub');
+  assert.doesNotMatch(profSubRule[0], /white-space:\s*nowrap/);
+
+  const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
+  assert.ok(mainFormCs.includes(':start-time='), 'MainForm.cs deve passar :start-time= ao LibVLC');
+  const bridgeKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/NativeBridge.kt'), 'utf8');
+  assert.ok(bridgeKt.includes('fun setPendingStartPositionMs'), 'NativeBridge.kt deve expor setPendingStartPositionMs');
+  const managerKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/VideoPlayerManager.kt'), 'utf8');
+  assert.ok(managerKt.includes('emitVodProgressSnapshot'), 'VideoPlayerManager.kt deve reportar progresso VOD');
+  const mainActKt = readFileSync(resolve(rootDir, 'src/android/app/src/main/java/com/cesarovies/fluistream/MainActivity.kt'), 'utf8');
+  assert.ok(mainActKt.includes('handleAndroidTimeUpdate'), 'MainActivity.kt deve encaminhar onTimeUpdate para JS');
+});
+
+console.log('\n--- 44. Feature 3: Sinopse + Nota IMDb e Estrelas para Filmes e Séries ---');
+
+await test('normalizeRating10, getRatingStarBreakdown e parseImdbRatingFromHtml convertem notas e estrelas corretamente', () => {
+  assert.equal(normalizeRating10('8.4'), '8.4');
+  assert.equal(normalizeRating10('8,6/10'), '8.6');
+  assert.equal(normalizeRating10(4.2, 5), '8.4');
+  assert.equal(normalizeRating10('0'), '');
+  assert.equal(normalizeRating10('invalid'), '');
+  assert.equal(normalizeRating10(11, 10), '');
+
+  assert.deepEqual(getRatingStarBreakdown('8.4'), { score10: 8.4, scoreText: '8.4', stars5: 4, full: 4, half: 0, empty: 1 });
+  assert.deepEqual(getRatingStarBreakdown('7.0'), { score10: 7, scoreText: '7.0', stars5: 3.5, full: 3, half: 1, empty: 1 });
+  assert.deepEqual(getRatingStarBreakdown('9.6'), { score10: 9.6, scoreText: '9.6', stars5: 5, full: 5, half: 0, empty: 0 });
+  assert.equal(getRatingStarBreakdown(''), null);
+
+  const imdbHtml = `<script type="application/ld+json">{"@type":"Movie","aggregateRating":{"ratingValue":"8.7","bestRating":10}}</script>`;
+  assert.equal(parseImdbRatingFromHtml(imdbHtml), '8.7');
+
+  const adoroHtml = `<script type="application/ld+json">{"@type":"Movie","name":"Teste","description":"Uma ótima história para testar o parser.","aggregateRating":{"ratingValue":"4,3","bestRating":5}}</script>`;
+  const parsedAdoro = parseAdoroCinemaHtml(adoroHtml);
+  assert.equal(parsedAdoro.rating, '8.6');
+});
+
+await test('resolveMediaMetadata obtém nota IMDb real via Cinemeta (incluindo títulos PT->EN) e Xtream getSeriesInfo', async () => {
+  const daVinciOrigPoster = 'https://iptv.example/posters/codigo-da-vinci.jpg';
+  const movieMeta = await resolveMediaMetadata(
+    { id: 'cin_mov_1', name: 'O Código Da Vinci (2006)', type: 'movie', logo: daVinciOrigPoster, desc: 'Um assassinato no Louvre.' },
+    {
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt0382625', name: 'The Da Vinci Code', releaseInfo: '2006', poster: 'https://images.metahub.space/poster/small/tt0382625/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/movie/tt0382625.json')) {
+          return { meta: { imdbRating: '6.7', runtime: '149 min', genre: ['Mystery', 'Thriller'], description: 'English synopsis.', poster: 'https://images.metahub.space/poster/small/tt0382625/img' } };
+        }
+        return {};
+      },
+      fetchText: async () => ''
+    }
+  );
+  assert.equal(movieMeta.rating, '6.7');
+  assert.equal(movieMeta.duration, '149 min');
+  assert.equal(movieMeta.poster, daVinciOrigPoster, 'Cinemeta não deve sobrescrever capa original');
+  assert.equal(movieMeta.synopsis, 'Um assassinato no Louvre.', 'Sinopse PT existente deve ser preservada');
+
+  const annaMeta = await resolveMediaMetadata(
+    { id: 'cin_mov_2', name: 'O Exorcismo de Anna Ecklund (2016)', type: 'movie' },
+    {
+      fetchJson: async (url) => {
+        if (url.includes('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+          return { metas: [{ id: 'tt3564860', name: 'The Exorcism of Anna Ecklund', releaseInfo: '2016', poster: 'https://images.metahub.space/poster/small/tt3564860/img' }] };
+        }
+        if (url.includes('v3-cinemeta.strem.io/meta/movie/tt3564860.json')) {
+          return { meta: { imdbRating: '2.5', runtime: '83 min', genre: ['Drama', 'Horror'] } };
+        }
+        return {};
+      },
+      fetchText: async () => ''
+    }
+  );
+  assert.equal(annaMeta.rating, '2.5');
+  assert.equal(annaMeta.poster, '', 'Cinemeta nunca deve preencher poster externo');
+
+  const seriesMeta = await resolveMediaMetadata(
+    { id: 'xt_ser_1', name: 'Dark', seriesTitle: 'Dark', xtreamSeriesId: '42', type: 'series' },
+    {
+      xtreamApi: {
+        getSeriesInfo: async () => ({
+          info: { plot: 'Mistério temporal em Winden.', genre: 'Sci-Fi', rating_5based: 4.35, releaseDate: '2017-12-01' }
+        })
+      },
+      fetchJson: async () => ({}),
+      fetchText: async () => ''
+    }
+  );
+  assert.equal(seriesMeta.synopsis, 'Mistério temporal em Winden.');
+  assert.equal(seriesMeta.rating, '8.7');
+  assert.equal(seriesMeta.year, '2017');
+});
+
+await test('Painel VOD (#player-vod-info-card) existe em HTML/CSS/JS e está sincronizado com Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  for (const id of ['player-vod-info-card', 'vod-info-title', 'vod-info-synopsis', 'vod-info-imdb-score', 'vod-info-imdb-stars', 'vod-info-poster', 'series-modal-rating-stars']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html deve conter #${id}`);
+  }
+  assert.equal(html.includes('<div class="series-rating-stars">★★★★☆</div>'), false, 'Estrelas estáticas hardcoded devem ter sido removidas do modal');
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  assert.ok(css.includes('.split-main-pane.has-vod-info'), 'style.css deve definir .split-main-pane.has-vod-info');
+  assert.ok(css.includes('.player-vod-info-card'), 'style.css deve definir .player-vod-info-card');
+  assert.match(css, /body\.desktop-fullscreen[\s\S]*?\.player-vod-info-card/);
+  assert.match(css, /body\.desktop-mini-pip[\s\S]*?\.player-vod-info-card/);
+
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  assert.ok(appJs.includes('updateVodInfoDisplay'), 'app.js deve implementar updateVodInfoDisplay');
+  assert.ok(appJs.includes('_applyImdbRatingToVodCard'), 'app.js deve implementar _applyImdbRatingToVodCard');
+  assert.ok(appJs.includes('_applyImdbRatingToSeriesModal'), 'app.js deve implementar _applyImdbRatingToSeriesModal');
+
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js', 'js/media-metadata.js', 'js/xtream-api.js', 'js/localization.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
+});
+
+console.log('\n--- 45. Feature 4: Filtro e Ordenação por Nota IMDb + Cache Persistente ---');
+
+await test('buildRatingCacheKey, StorageService rating cache e clearAll()', async () => {
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    get length() { return store.size; },
+    key(i) { return Array.from(store.keys())[i] ?? null; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+    clear() { store.clear(); }
+  };
+  try {
+    assert.equal(buildRatingCacheKey({ name: 'Inception (2010)', type: 'movie' }, false), 'movie:inception (2010)');
+    assert.equal(buildRatingCacheKey({ seriesTitle: 'Dark', type: 'series' }, true), 'series:dark');
+    assert.equal(buildRatingCacheKey({}, false), '');
+
+    const svc = new StorageService();
+    svc.setCachedRating('movie:inception (2010)', '8.8');
+    svc.setCachedRating('movie:bad', '0');
+    svc.setCachedRating('movie:over', '12');
+    assert.equal(svc.getCachedRating('movie:inception (2010)'), '8.8');
+    assert.equal(svc.getCachedRating('movie:bad'), '');
+    assert.equal(svc.getCachedRating('movie:over'), '');
+
+    await svc.clearAll();
+    assert.equal(svc.getCachedRating('movie:inception (2010)'), '');
+    assert.equal(store.has('fluistream_imdb_ratings_v1'), false);
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});
+
+await test('Filtro/ordenação IMDb existe em HTML/CSS/JS e está sincronizado com Android SHA-256', () => {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
+
+  const html = readFileSync(resolve(rootDir, 'src/web/index.html'), 'utf8');
+  assert.ok(html.includes('id="select-filter-rating"'), 'index.html deve conter #select-filter-rating');
+  assert.ok(html.includes('<option value="rating" data-i18n="sortRating">'), 'select-sort-items deve ter opção rating');
+
+  const css = readFileSync(resolve(rootDir, 'src/web/css/style.css'), 'utf8');
+  assert.ok(css.includes('.sidebar-rating-pill'), 'style.css deve definir .sidebar-rating-pill');
+
+  const appJs = readFileSync(resolve(rootDir, 'src/web/js/app.js'), 'utf8');
+  assert.ok(appJs.includes('minRatingFilter'), 'app.js deve controlar minRatingFilter');
+  assert.ok(appJs.includes('_getEffectiveItemRating'), 'app.js deve implementar _getEffectiveItemRating');
+  assert.ok(appJs.includes('_cacheResolvedRating'), 'app.js deve implementar _cacheResolvedRating');
+
+  for (const rel of ['index.html', 'css/style.css', 'js/app.js', 'js/storage.js', 'js/localization.js']) {
+    assert.equal(
+      sha256(resolve(rootDir, 'src/android/app/src/main/assets/web', rel)),
+      sha256(resolve(rootDir, 'src/web', rel)),
+      `SHA-256 divergente para ${rel}`
+    );
+  }
 });
 
 console.log(`\n========================================`);

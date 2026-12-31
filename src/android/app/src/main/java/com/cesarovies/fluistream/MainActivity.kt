@@ -197,7 +197,16 @@ class MainActivity : AppCompatActivity() {
                     null
                 )
             },
-            skyLiveEpgOverlay = skyLiveEpgOverlay
+            skyLiveEpgOverlay = skyLiveEpgOverlay,
+            onTimeUpdate = { curSec, durSec, pos, isSeekable ->
+                val curStr = String.format(java.util.Locale.US, "%.3f", curSec)
+                val durStr = String.format(java.util.Locale.US, "%.3f", durSec)
+                val posStr = String.format(java.util.Locale.US, "%.5f", pos)
+                webView.evaluateJavascript(
+                    "window.fluiStreamApp?.handleAndroidTimeUpdate($curStr, $durStr, $posStr, $isSeekable);",
+                    null
+                )
+            }
         )
 
         tvFocusHelper = TvFocusHelper(

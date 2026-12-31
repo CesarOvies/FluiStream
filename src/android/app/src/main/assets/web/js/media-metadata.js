@@ -374,13 +374,140 @@ export function scoreTitleMatch(candidateTitle, targetTitle, targetYear = '', ca
 const ADOROCINEMA_EMPTY_RE = /(?:ops!\s*parece que n[ãa]o encontramos nada|nenhum resultado encontrado|n[ãa]o encontramos resultados)/i;
 const ADOROCINEMA_SEARCH_TITLE_RE = /^(?:pesquisa|resultados?\s+(?:de\s+)?busca)\b/i;
 
+export function normalizeRating10(raw, maxScale = 10) {
+  if (raw === null || raw === undefined || raw === '') return '';
+  const str = String(raw).trim().replace(/,/g, '.');
+  const match = str.match(/^(\d+(?:\.\d+)?)/);
+  if (!match) return '';
+  const num = parseFloat(match[1]);
+  const scale = Number(maxScale) > 0 ? Number(maxScale) : 10;
+  if (!Number.isFinite(num) || num <= 0 || num > scale) return '';
+  const scaled = (num / scale) * 10;
+  if (!Number.isFinite(scaled) || scaled <= 0) return '';
+  return Math.min(10, scaled).toFixed(1);
+}
+
+export function getRatingStarBreakdown(rawRating) {
+  const scoreText = normalizeRating10(rawRating);
+  if (!scoreText) return null;
+  const score10 = parseFloat(scoreText);
+  const stars5 = Math.round(score10) / 2;
+  const full = Math.floor(stars5);
+  const half = (stars5 - full) >= 0.5 ? 1 : 0;
+  const empty = Math.max(0, 5 - full - half);
+  return { score10, scoreText, stars5, full, half, empty };
+}
+
+export function parseImdbRatingFromHtml(html) {
+  const src = String(html || '');
+  if (!src) return '';
+  const ldMatches = src.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+  for (const m of ldMatches) {
+    try {
+      const parsed = JSON.parse(m[1].trim());
+      const nodes = Array.isArray(parsed) ? parsed : [parsed];
+      for (const node of nodes) {
+        const agg = node?.aggregateRating;
+        if (agg && agg.ratingValue !== undefined && agg.ratingValue !== null) {
+          const best = Number(agg.bestRating) || 10;
+          const norm = normalizeRating10(agg.ratingValue, best);
+          if (norm) return norm;
+        }
+      }
+    } catch {}
+  }
+  const fallback = src.match(/"aggregateRating"\s*:\s*\{[^}]*"ratingValue"\s*:\s*"?([0-9]+(?:[.,][0-9]+)?)"?/i);
+  return fallback ? normalizeRating10(fallback[1], 10) : '';
+}
+
+const CINEMETA_STOPWORDS = new Set([
+  'filme', 'movie', 'serie', 'series', 'temporada', 'season', 'parte', 'part',
+  'para', 'with', 'from', 'that', 'this', 'into', 'sobre', 'entre', 'apos', 'após',
+  'como', 'mais', 'menos', 'todo', 'toda', 'todos', 'todas', 'onde', 'quando'
+]);
+
+function extractSignificantTokens(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(tok => tok.length >= 4 && !CINEMETA_STOPWORDS.has(tok));
+}
+
+async function fetchCinemetaMetadata(title, kind, fetchJsonFn, year = '') {
+  if (fetchJsonFn === safeFetchJson && typeof window === 'undefined') return null;
+  if (!title) return null;
+  try {
+    const mediaType = kind === 'series' ? 'series' : 'movie';
+    const searchUrl = `https://v3-cinemeta.strem.io/catalog/${mediaType}/top/search=${encodeURIComponent(title)}.json`;
+    const data = await fetchJsonFn(searchUrl);
+    const metas = Array.isArray(data?.metas) ? data.metas : [];
+    if (metas.length === 0) return null;
+
+    const validMetas = metas.filter(c => /^tt\d+$/.test(String(c?.id || c?.imdb_id || '')));
+    if (validMetas.length === 0) return null;
+
+    let bestCand = null;
+    let bestScore = -1;
+    for (const cand of validMetas) {
+      const candYear = String(cand.releaseInfo || cand.year || '').match(/\d{4}/)?.[0] || '';
+      const sc = scoreTitleMatch(String(cand.name || ''), title, year, candYear);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestCand = cand;
+      }
+    }
+
+    // Fallback para títulos traduzidos (PT/ES -> EN) retornados pelo catálogo da Cinemeta
+    if (!bestCand || bestScore < 0) {
+      const targetYear = Number(year);
+      if (Number.isFinite(targetYear) && targetYear >= 1900) {
+        for (const cand of validMetas.slice(0, 3)) {
+          const candYear = Number(String(cand.releaseInfo || cand.year || '').match(/\d{4}/)?.[0] || 0);
+          if (candYear >= 1900 && Math.abs(candYear - targetYear) <= 1) {
+            bestCand = cand;
+            break;
+          }
+        }
+      } else {
+        const first = validMetas[0];
+        const queryTokens = new Set(extractSignificantTokens(title));
+        const candTokens = extractSignificantTokens(first?.name || '');
+        if (candTokens.some(tok => queryTokens.has(tok))) {
+          bestCand = first;
+        }
+      }
+    }
+
+    if (!bestCand) return null;
+    const bestId = String(bestCand.id || bestCand.imdb_id);
+    const detail = await fetchJsonFn(`https://v3-cinemeta.strem.io/meta/${mediaType}/${bestId}.json`);
+    const meta = detail?.meta;
+    if (!meta) return null;
+
+    // Nunca retornar/atribuir poster aqui (capas externas são exclusivamente do AdoroCinema)
+    return {
+      rating: normalizeRating10(meta.imdbRating),
+      synopsis: stripHtml(meta.description || ''),
+      genre: Array.isArray(meta.genre) ? meta.genre.slice(0, 3).join(', ') : '',
+      duration: String(meta.runtime || '').trim(),
+      year: String(meta.releaseInfo || meta.year || '').match(/\d{4}/)?.[0] || '',
+      youtubeId: extractYouTubeVideoId(meta.trailers?.[0]?.source || '')
+    };
+  } catch {}
+  return null;
+}
+
 export function parseAdoroCinemaHtml(html) {
   const src = String(html || '');
-  if (!src) return { synopsis: '', poster: '', detailPath: '', title: '' };
+  if (!src) return { synopsis: '', poster: '', detailPath: '', title: '', rating: '' };
 
   let synopsis = '';
   let poster = '';
   let title = '';
+  let rating = '';
 
   const ldMatches = src.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
   for (const m of ldMatches) {
@@ -399,6 +526,10 @@ export function parseAdoroCinemaHtml(html) {
             ? (typeof node.image[0] === 'string' ? node.image[0] : (node.image[0]?.url || ''))
             : (typeof node.image === 'string' ? node.image : (node.image.url || ''));
           poster = isValidAdoroCinemaPosterUrl(rawImg);
+        }
+        if (!rating && node?.aggregateRating?.ratingValue !== undefined && node?.aggregateRating?.ratingValue !== null) {
+          const best = Number(node.aggregateRating.bestRating) || 5;
+          rating = normalizeRating10(node.aggregateRating.ratingValue, best);
         }
       }
     } catch {}
@@ -453,7 +584,7 @@ export function parseAdoroCinemaHtml(html) {
   const linkMatch = src.match(/href=["'](\/(?:filmes\/filme|series\/serie)-\d+\/?)["']/i);
   const detailPath = linkMatch ? linkMatch[1] : '';
 
-  return { synopsis, poster, detailPath, title };
+  return { synopsis, poster, detailPath, title, rating };
 }
 
 async function safeFetchJson(url) {
@@ -508,12 +639,13 @@ async function fetchAdoroCinema(title, kind, fetchTextFn, year = '') {
       return null;
     }
     const validPoster = isValidAdoroCinemaPosterUrl(detailParsed.poster);
-    if (detailParsed.synopsis || validPoster) {
+    if (detailParsed.synopsis || validPoster || detailParsed.rating) {
       return {
         synopsis: detailParsed.synopsis,
         poster: validPoster,
         detailPath: bestPath,
-        title: detailParsed.title
+        title: detailParsed.title,
+        rating: detailParsed.rating || ''
       };
     }
   } catch {}
@@ -731,8 +863,8 @@ export async function resolveMediaMetadata(item, opts = {}) {
     poster: existingPoster,
     trailerUrl: String(item?.trailer || '').trim(),
     youtubeId: extractYouTubeVideoId(item?.trailer || ''),
-    genre: '',
-    rating: '',
+    genre: String(item?.genre || '').trim(),
+    rating: normalizeRating10(item?.rating) || normalizeRating10(item?.rating5, 5) || '',
     duration: '',
     year
   };
@@ -760,18 +892,48 @@ export async function resolveMediaMetadata(item, opts = {}) {
         result.youtubeId = extractYouTubeVideoId(info.youtube_trailer);
       }
       if (!result.genre && info.genre) result.genre = info.genre;
-      if (!result.rating && info.rating) result.rating = String(info.rating);
+      if (!result.rating) {
+        result.rating = normalizeRating10(info.rating) || normalizeRating10(info.rating_5based, 5) || '';
+      }
       if (!result.duration && info.duration) result.duration = info.duration;
       if (!result.year && info.releasedate) result.year = String(info.releasedate).slice(0, 4);
     }
   }
 
+  // 1b. Xtream Series Info (para séries)
+  if (kind === 'series' && opts.xtreamApi && item?.xtreamSeriesId && (!result.synopsis || !result.rating)) {
+    try {
+      const seriesInfo = await opts.xtreamApi.getSeriesInfo?.(item.xtreamSeriesId);
+      const info = seriesInfo?.info || {};
+      if (!result.synopsis) result.synopsis = stripHtml(info.plot || info.description || '');
+      if (!result.genre && info.genre) result.genre = info.genre;
+      if (!result.rating) {
+        result.rating = normalizeRating10(info.rating) || normalizeRating10(info.rating_5based, 5) || '';
+      }
+      if (!result.year && info.releaseDate) result.year = String(info.releaseDate).slice(0, 4);
+      if (!result.year && info.releasedate) result.year = String(info.releasedate).slice(0, 4);
+    } catch {}
+  }
+
   // 2. Fontes externas: capa oficial EXCLUSIVAMENTE do AdoroCinema; demais fontes apenas sinopse/gênero/trailer/nota
-  if (!result.synopsis || !result.poster || (kind === 'movie' && !result.youtubeId && !result.trailerUrl)) {
+  if (!result.synopsis || !result.poster || !result.rating || (kind === 'movie' && !result.youtubeId && !result.trailerUrl)) {
     const adoro = await fetchAdoroCinema(title, kind, fetchTextFn, result.year);
     if (adoro) {
       if (!result.synopsis && adoro.synopsis) result.synopsis = adoro.synopsis;
       if (!result.poster && adoro.poster) result.poster = adoro.poster;
+      if (!result.rating && adoro.rating) result.rating = adoro.rating;
+    }
+  }
+
+  let cinemeta = null;
+  if (!result.rating || !result.synopsis || (kind === 'movie' && !result.duration)) {
+    cinemeta = await fetchCinemetaMetadata(title, kind, fetchJsonFn, result.year);
+    if (cinemeta) {
+      if (!result.rating && cinemeta.rating) result.rating = cinemeta.rating;
+      if (!result.duration && cinemeta.duration) result.duration = cinemeta.duration;
+      if (!result.genre && cinemeta.genre) result.genre = cinemeta.genre;
+      if (!result.year && cinemeta.year) result.year = cinemeta.year;
+      if (!result.youtubeId && cinemeta.youtubeId) result.youtubeId = cinemeta.youtubeId;
     }
   }
 
@@ -784,12 +946,12 @@ export async function resolveMediaMetadata(item, opts = {}) {
     }
   }
 
-  if (kind === 'series' && !result.synopsis) {
+  if (kind === 'series' && (!result.synopsis || !result.rating)) {
     const tvm = await fetchTvMaze(title, fetchJsonFn, result.year);
     if (tvm) {
       if (!result.synopsis && tvm.synopsis) result.synopsis = tvm.synopsis;
       if (!result.genre && tvm.genre) result.genre = tvm.genre;
-      if (!result.rating && tvm.rating) result.rating = tvm.rating;
+      if (!result.rating && tvm.rating) result.rating = normalizeRating10(tvm.rating);
     }
   }
 
@@ -798,6 +960,10 @@ export async function resolveMediaMetadata(item, opts = {}) {
     if (wiki) {
       if (!result.synopsis && wiki.synopsis) result.synopsis = wiki.synopsis;
     }
+  }
+
+  if (!result.synopsis && cinemeta?.synopsis) {
+    result.synopsis = cinemeta.synopsis;
   }
 
   metadataCache.set(cacheKey, result);

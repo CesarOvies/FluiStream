@@ -206,6 +206,26 @@ export class StorageService {
         tx.onerror = () => resolve(false);
       });
     }
+
+    try {
+      if (profileId && typeof localStorage !== 'undefined') {
+        const prefix = `fluistream_watch_progress_${profileId}_`;
+        const keysToRemove = [];
+        if (typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(prefix)) keysToRemove.push(k);
+          }
+        } else {
+          for (const k of Object.keys(localStorage)) {
+            if (k.startsWith(prefix)) keysToRemove.push(k);
+          }
+        }
+        for (const k of keysToRemove) localStorage.removeItem(k);
+      }
+    } catch {
+      // Ignore
+    }
   }
 
   _touchProfilePlaylistTimestamp(profileId, ts = Date.now()) {
@@ -584,18 +604,29 @@ export class StorageService {
     }
   }
 
-  // --- PROGRESSO DE REPRODUÇÃO (CONTINUAR ASSISTINDO) ---
-  getWatchProgress(itemId) {
+  // --- PROGRESSO DE REPRODUÇÃO (CONTINUAR ASSISTINDO POR PERFIL) ---
+  _getWatchProgressKey(itemId, profileId = null) {
+    const pid = profileId || this.getActiveProfileId() || 'default';
+    return `fluistream_watch_progress_${pid}_${itemId}`;
+  }
+
+  getWatchProgress(itemId, profileId = null) {
     if (!itemId) return null;
     try {
-      const data = localStorage.getItem(`fluistream_watch_progress_${itemId}`);
-      return data ? JSON.parse(data) : null;
+      const pid = profileId || this.getActiveProfileId() || 'default';
+      const data = localStorage.getItem(this._getWatchProgressKey(itemId, pid));
+      if (data) return JSON.parse(data);
+      if (pid === 'default') {
+        const legacy = localStorage.getItem(`fluistream_watch_progress_${itemId}`);
+        return legacy ? JSON.parse(legacy) : null;
+      }
+      return null;
     } catch {
       return null;
     }
   }
 
-  saveWatchProgress(itemId, posSec, durSec) {
+  saveWatchProgress(itemId, posSec, durSec, profileId = null) {
     if (!itemId) return null;
     try {
       const pos = Math.max(0, Number(posSec) || 0);
@@ -608,11 +639,71 @@ export class StorageService {
         percent,
         updatedAt: Date.now()
       };
-      localStorage.setItem(`fluistream_watch_progress_${itemId}`, JSON.stringify(entry));
+      localStorage.setItem(this._getWatchProgressKey(itemId, profileId), JSON.stringify(entry));
       return entry;
     } catch {
       return null;
     }
+  }
+
+  clearWatchProgress(itemId, profileId = null) {
+    if (!itemId) return;
+    try {
+      const pid = profileId || this.getActiveProfileId() || 'default';
+      localStorage.removeItem(this._getWatchProgressKey(itemId, pid));
+      if (pid === 'default') {
+        localStorage.removeItem(`fluistream_watch_progress_${itemId}`);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // --- CACHE PERSISTENTE DE NOTAS IMDb (FILMES/SÉRIES) ---
+  _loadRatingsMap() {
+    try {
+      const raw = localStorage.getItem('fluistream_imdb_ratings_v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  getCachedRating(key) {
+    if (!key) return '';
+    try {
+      const map = this._loadRatingsMap();
+      return typeof map[key] === 'string' ? map[key] : '';
+    } catch {
+      return '';
+    }
+  }
+
+  setCachedRating(key, rating) {
+    if (!key) return;
+    const num = Number(String(rating ?? '').trim().replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0 || num > 10) return;
+    const formatted = Math.min(10, num).toFixed(1);
+    try {
+      const map = this._loadRatingsMap();
+      if (key in map) delete map[key];
+      map[key] = formatted;
+      const keys = Object.keys(map);
+      if (keys.length > 2000) {
+        for (let i = 0; i < keys.length - 2000; i++) {
+          delete map[keys[i]];
+        }
+      }
+      localStorage.setItem('fluistream_imdb_ratings_v1', JSON.stringify(map));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  isResumableProgress(progress) {
+    return isResumableProgress(progress);
   }
 
   // --- CONFIGURAÇÕES DO PERFIL / APLICAÇÃO ---
@@ -772,6 +863,7 @@ export class StorageService {
     localStorage.removeItem('fluistream_settings');
     localStorage.removeItem('fluistream_notifications');
     localStorage.removeItem('fluistream_image_boost');
+    localStorage.removeItem('fluistream_imdb_ratings_v1');
 
     if (typeof localStorage !== 'undefined' && typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
       const dynamicPrefixes = [
@@ -793,6 +885,23 @@ export class StorageService {
       }
     }
   }
+}
+
+export function buildRatingCacheKey(entry, isSeries = false) {
+  if (!entry || typeof entry !== 'object') return '';
+  const kind = (isSeries || entry.type === 'series') ? 'series' : 'movie';
+  const rawTitle = (isSeries ? (entry.seriesTitle || entry.name) : (entry.name || entry.seriesTitle)) || '';
+  const norm = String(rawTitle).toLowerCase().trim();
+  return norm ? `${kind}:${norm}` : '';
+}
+
+export function isResumableProgress(progress) {
+  if (!progress || typeof progress !== 'object') return false;
+  const posSec = Number(progress.posSec) || 0;
+  const durSec = Number(progress.durSec) || 0;
+  if (posSec < 10) return false;
+  if (durSec > 0 && (posSec / durSec) >= 0.95) return false;
+  return true;
 }
 
 export const storage = new StorageService();
