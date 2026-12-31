@@ -7596,6 +7596,19 @@ https://test-streams.mux.dev/pts_shift/master.m3u8
     container.querySelectorAll('input[type="radio"]').forEach(input => {
       input.addEventListener('change', syncSelected);
     });
+    if (!container.dataset.wheelBound) {
+      container.dataset.wheelBound = '1';
+      container.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && container.scrollWidth > container.clientWidth) {
+          e.preventDefault();
+          container.scrollLeft += e.deltaY;
+        }
+      }, { passive: false });
+    }
+    const selectedEl = container.querySelector('.avatar-option.is-selected');
+    if (typeof selectedEl?.scrollIntoView === 'function') {
+      selectedEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
   }
 
   _getSelectedAvatarFromPicker(container) {
