@@ -143,7 +143,7 @@ await test('Todos os 3 idiomas (pt-BR, en-US, es) devem possuir o mesmo conjunto
   const enKeys = Object.keys(translations['en-US']).sort();
   const esKeys = Object.keys(translations['es']).sort();
 
-  assert.equal(ptKeys.length, 391, `Esperado exatamente 391 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
+  assert.equal(ptKeys.length, 415, `Esperado exatamente 415 chaves i18n em pt-BR, obtido ${ptKeys.length}`);
   assert.deepEqual(ptKeys, enKeys, 'Chaves pt-BR e en-US devem ser idênticas');
   assert.deepEqual(ptKeys, esKeys, 'Chaves pt-BR e es devem ser idênticas');
 
@@ -8594,14 +8594,24 @@ await test('Avatares WebP embutidos, sw.js, cards de perfil sem nowrap e sincron
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const sha256 = (filePath) => createHash('sha256').update(readFileSync(filePath)).digest('hex');
 
-  assert.equal(PROFILE_AVATARS.length, 12);
+  assert.equal(PROFILE_AVATARS.length, 36);
+  assert.equal(new Set(PROFILE_AVATARS.map(a => a.id)).size, PROFILE_AVATARS.length, 'IDs de avatares devem ser únicos');
+  assert.equal(new Set(PROFILE_AVATARS.map(a => a.src)).size, PROFILE_AVATARS.length, 'Caminhos de avatares devem ser únicos');
   assert.equal(getProfileAvatarById('flame-blade')?.src, 'assets/avatars/avatar-flame-blade.webp');
+  assert.equal(getProfileAvatarById('golden-lion')?.src, 'assets/avatars/avatar-golden-lion.webp');
+  assert.equal(getProfileAvatarById('cosmic-astronaut')?.src, 'assets/avatars/avatar-cosmic-astronaut.webp');
+  assert.equal(getProfileAvatarById('urban-maya')?.src, 'assets/avatars/avatar-urban-maya.webp');
+  assert.equal(getProfileAvatarById('pixel-hero')?.src, 'assets/avatars/avatar-pixel-hero.webp');
   assert.equal(resolveProfileAvatarSrc('👤'), '');
 
   const swJs = readFileSync(resolve(rootDir, 'src/web/sw.js'), 'utf8');
   assert.ok(swJs.includes('./js/avatars.js'), 'sw.js deve cachear js/avatars.js');
 
   for (const av of PROFILE_AVATARS) {
+    for (const lang of ['pt-BR', 'en-US', 'es']) {
+      const label = translations[lang]?.[av.labelKey];
+      assert.ok(typeof label === 'string' && label.trim().length > 0, `i18n ${lang}.${av.labelKey} ausente`);
+    }
     const webFile = resolve(rootDir, 'src/web', av.src);
     const androidFile = resolve(rootDir, 'src/android/app/src/main/assets/web', av.src);
     const bytes = readFileSync(webFile);
@@ -8632,6 +8642,15 @@ await test('Avatares WebP embutidos, sw.js, cards de perfil sem nowrap e sincron
   const profSubRule = css.match(/(?:^|\r?\n)\.profile-card-sub\s*\{[^}]*\}/);
   assert.ok(profSubRule, 'style.css deve definir .profile-card-sub');
   assert.doesNotMatch(profSubRule[0], /white-space:\s*nowrap/);
+  const avatarGridRule = css.match(/(?:^|\r?\n)\.avatar-picker-grid\s*\{[^}]*\}/);
+  assert.ok(avatarGridRule, 'style.css deve definir .avatar-picker-grid');
+  assert.match(avatarGridRule[0], /display:\s*flex/);
+  assert.match(avatarGridRule[0], /flex-wrap:\s*nowrap/);
+  assert.match(avatarGridRule[0], /overflow-x:\s*auto/);
+  assert.match(avatarGridRule[0], /overflow-y:\s*hidden/);
+  const avatarOptRule = css.match(/(?:^|\r?\n)\.avatar-option\s*\{[^}]*\}/);
+  assert.ok(avatarOptRule, 'style.css deve definir .avatar-option');
+  assert.match(avatarOptRule[0], /flex:\s*0\s+0\s+60px/);
 
   const mainFormCs = readFileSync(resolve(rootDir, 'src/desktop/MainForm.cs'), 'utf8');
   assert.ok(mainFormCs.includes(':start-time='), 'MainForm.cs deve passar :start-time= ao LibVLC');
