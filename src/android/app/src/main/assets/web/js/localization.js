@@ -392,7 +392,19 @@ export const translations = {
     vodRatingUnavailable: 'Sem nota',
     sortRating: 'Maior nota IMDb',
     filterRatingAll: 'IMDb: Todas',
-    filterRatingEmpty: 'Nenhum título com essa nota IMDb nesta categoria.'
+    filterRatingEmpty: 'Nenhum título com essa nota IMDb nesta categoria.',
+    playerPrevEpisode: 'Ep. anterior',
+    playerNextEpisode: 'Próximo ep.',
+    playerPrevEpisodeTitle: 'Episódio anterior',
+    playerNextEpisodeTitle: 'Próximo episódio',
+    btnMarkWatched: 'Marcar como visto',
+    btnWatched: 'Visto',
+    btnMarkEpisodeWatched: 'Marcar episódio como visto',
+    btnUnmarkEpisodeWatched: 'Desmarcar episódio visto',
+    btnMarkSeasonWatched: 'Marcar temporada vista',
+    btnSeasonWatched: 'Temporada vista',
+    badgeWatched: 'Visto',
+    btnUnmarkWatched: 'Desmarcar como visto'
   },
   'en-US': {
     appName: 'FluiStream',
@@ -773,7 +785,19 @@ export const translations = {
     vodRatingUnavailable: 'No rating',
     sortRating: 'Highest IMDb rating',
     filterRatingAll: 'IMDb: All',
-    filterRatingEmpty: 'No titles match this IMDb rating in this category.'
+    filterRatingEmpty: 'No titles match this IMDb rating in this category.',
+    playerPrevEpisode: 'Prev ep.',
+    playerNextEpisode: 'Next ep.',
+    playerPrevEpisodeTitle: 'Previous episode',
+    playerNextEpisodeTitle: 'Next episode',
+    btnMarkWatched: 'Mark as watched',
+    btnWatched: 'Watched',
+    btnMarkEpisodeWatched: 'Mark episode as watched',
+    btnUnmarkEpisodeWatched: 'Unmark watched episode',
+    btnMarkSeasonWatched: 'Mark season watched',
+    btnSeasonWatched: 'Season watched',
+    badgeWatched: 'Watched',
+    btnUnmarkWatched: 'Unmark as watched'
   },
   'es': {
     appName: 'FluiStream',
@@ -1154,7 +1178,19 @@ export const translations = {
     vodRatingUnavailable: 'Sin nota',
     sortRating: 'Mayor nota IMDb',
     filterRatingAll: 'IMDb: Todas',
-    filterRatingEmpty: 'No hay títulos con esa nota IMDb en esta categoría.'
+    filterRatingEmpty: 'No hay títulos con esa nota IMDb en esta categoría.',
+    playerPrevEpisode: 'Ep. anterior',
+    playerNextEpisode: 'Siguiente ep.',
+    playerPrevEpisodeTitle: 'Episodio anterior',
+    playerNextEpisodeTitle: 'Siguiente episodio',
+    btnMarkWatched: 'Marcar como visto',
+    btnWatched: 'Visto',
+    btnMarkEpisodeWatched: 'Marcar episodio como visto',
+    btnUnmarkEpisodeWatched: 'Desmarcar episodio visto',
+    btnMarkSeasonWatched: 'Marcar temporada vista',
+    btnSeasonWatched: 'Temporada vista',
+    badgeWatched: 'Visto',
+    btnUnmarkWatched: 'Desmarcar como visto'
   }
 };
 

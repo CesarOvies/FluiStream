@@ -209,6 +209,7 @@ export class StorageService {
 
     try {
       if (profileId && typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`fluistream_watched_${profileId}`);
         const prefix = `fluistream_watch_progress_${profileId}_`;
         const keysToRemove = [];
         if (typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
@@ -466,6 +467,91 @@ export class StorageService {
   isFavorite(itemId) {
     const list = this.getFavorites();
     return list.includes(itemId);
+  }
+
+  // --- VISTOS / ASSISTIDOS (POR PERFIL) ---
+  _getWatchedKey(profileId = null) {
+    const activeId = profileId || this.getActiveProfileId() || 'default';
+    return `fluistream_watched_${activeId}`;
+  }
+
+  getWatched(profileId = null) {
+    try {
+      const data = localStorage.getItem(this._getWatchedKey(profileId));
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed.filter(id => id !== null && id !== undefined && String(id) !== '').map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveWatched(watchedList, profileId = null) {
+    try {
+      const deduped = Array.from(new Set(
+        (Array.isArray(watchedList) ? watchedList : [])
+          .filter(id => id !== null && id !== undefined && String(id) !== '')
+          .map(String)
+      ));
+      localStorage.setItem(this._getWatchedKey(profileId), JSON.stringify(deduped));
+      return deduped;
+    } catch {
+      return [];
+    }
+  }
+
+  isWatched(itemId, profileId = null) {
+    if (!itemId) return false;
+    return this.getWatched(profileId).includes(String(itemId));
+  }
+
+  setWatched(itemId, watched = true, profileId = null) {
+    if (!itemId) return false;
+    const idStr = String(itemId);
+    const set = new Set(this.getWatched(profileId));
+    if (watched) set.add(idStr);
+    else set.delete(idStr);
+    this.saveWatched(Array.from(set), profileId);
+    return Boolean(watched);
+  }
+
+  toggleWatched(itemId, profileId = null) {
+    if (!itemId) return false;
+    const next = !this.isWatched(itemId, profileId);
+    return this.setWatched(itemId, next, profileId);
+  }
+
+  setManyWatched(itemIds, watched = true, profileId = null) {
+    const set = new Set(this.getWatched(profileId));
+    const list = Array.isArray(itemIds) ? itemIds : [];
+    for (let i = 0; i < list.length; i++) {
+      const raw = list[i];
+      if (raw === null || raw === undefined || String(raw) === '') continue;
+      if (watched) set.add(String(raw));
+      else set.delete(String(raw));
+    }
+    return this.saveWatched(Array.from(set), profileId);
+  }
+
+  areAllWatched(itemIds, profileId = null) {
+    const valid = (Array.isArray(itemIds) ? itemIds : [])
+      .filter(id => id !== null && id !== undefined && String(id) !== '')
+      .map(String);
+    if (valid.length === 0) return false;
+    const watchedSet = new Set(this.getWatched(profileId));
+    return valid.every(id => watchedSet.has(id));
+  }
+
+  countWatched(itemIds, profileId = null) {
+    const valid = (Array.isArray(itemIds) ? itemIds : [])
+      .filter(id => id !== null && id !== undefined && String(id) !== '')
+      .map(String);
+    if (valid.length === 0) return 0;
+    const watchedSet = new Set(this.getWatched(profileId));
+    let count = 0;
+    for (let i = 0; i < valid.length; i++) {
+      if (watchedSet.has(valid[i])) count++;
+    }
+    return count;
   }
 
   // --- RECENTES ---
@@ -850,6 +936,7 @@ export class StorageService {
 
     for (const id of profileIds) {
       localStorage.removeItem(`fluistream_favorites_${id}`);
+      localStorage.removeItem(`fluistream_watched_${id}`);
       localStorage.removeItem(`fluistream_recents_${id}`);
       localStorage.removeItem(`fluistream_playlist_meta_${id}`);
       localStorage.removeItem(`fluistream_epg_sources_${id}`);
@@ -868,6 +955,7 @@ export class StorageService {
     if (typeof localStorage !== 'undefined' && typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
       const dynamicPrefixes = [
         'fluistream_favorites_',
+        'fluistream_watched_',
         'fluistream_recents_',
         'fluistream_playlist_meta_',
         'fluistream_epg_sources_',
